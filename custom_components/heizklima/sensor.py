@@ -14,7 +14,10 @@ from homeassistant.components.sensor import (
 from homeassistant.const import PERCENTAGE, UnitOfPower, UnitOfTemperature, UnitOfTime
 
 from . import logic
-from .const import CONF_ENTRY_TYPE, TYPE_HOME
+from .const import (
+    CONF_ENTRY_TYPE, SYNC_DRIFT, SYNC_FAILED, SYNC_OK, SYNC_PENDING, SYNC_SHADOW,
+    SYNC_UNAVAILABLE, TYPE_HOME,
+)
 from .entity import HeizklimaEntity
 
 ROOM_STATUS = [logic.S_HEAT, logic.S_IDLE, logic.S_WINDOW, logic.S_STOVE, logic.S_AWAY,
@@ -32,6 +35,9 @@ ROOM = [
     Desc(key="status", device_class=SensorDeviceClass.ENUM, options=ROOM_STATUS,
          value=lambda c: c.status,
          attrs=lambda c: {"ziel": c.target, "schattenmodus": c.shadow, "trv_soll": c.planned}),
+    Desc(key="synchronisierung", device_class=SensorDeviceClass.ENUM,
+         options=[SYNC_OK, SYNC_PENDING, SYNC_FAILED, SYNC_DRIFT, SYNC_UNAVAILABLE, SYNC_SHADOW],
+         value=lambda c: c.sync_state, attrs=lambda c: {"thermostate": c.sync}),
     Desc(key="waermebedarf", native_unit_of_measurement=UnitOfTemperature.KELVIN,
          state_class=SensorStateClass.MEASUREMENT, suggested_display_precision=1,
          value=lambda c: c.demand),

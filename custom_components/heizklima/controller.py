@@ -10,7 +10,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_HOME, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.components import persistent_notification
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_interval,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -198,6 +203,9 @@ class RoomController(Base):
         self.offsets: dict[str, logic.TrvOffset] = {}
         self.planned: dict[str, float] = {}
         self._sent: dict[str, tuple[float, datetime]] = {}
+        self.sync: dict[str, dict] = {}
+        self._failed_notified: set[str] = set()
+        self._timers: dict = {}
         self._window_since: datetime | None = None
         self._empty_since: datetime | None = None
         self._last_status: str | None = None
@@ -275,6 +283,7 @@ class RoomController(Base):
     async def async_set_shadow(self, shadow: bool) -> None:
         self.shadow = shadow
         self._sent.clear()
+        self.sync.clear()
         if shadow and self.pv_heating:
             await self._pv_heater(False)
         if not shadow:
@@ -392,22 +401,96 @@ class RoomController(Base):
 
         async_dispatcher_send(self.hass, SIGNAL_ROOM_UPDATE.format(e.entry_id))
 
+    def _trv_matches(self, st, sp: float) -> bool:
+        cur = st.attributes.get("temperature")
+        modes = st.attributes.get("hvac_modes") or []
+        mode_ok = st.state == "heat" or "heat" not in modes
+        return cur is not None and abs(float(cur) - sp) < 0.25 and mode_ok
+
     async def _send_trv(self, trv: str, sp: float, now: datetime, force: bool) -> None:
         st = self.hass.states.get(trv)
         if st is None or st.state in BAD:
+            self.sync[trv] = {"state": SYNC_UNAVAILABLE, "expected": sp, "attempts": 0}
             return
-        current_sp = st.attributes.get("temperature")
+        info = self.sync.get(trv)
+        if self._trv_matches(st, sp):
+            if not info or info["state"] != SYNC_PENDING:
+                self.sync[trv] = {"state": SYNC_OK, "expected": sp, "attempts": 0}
+            return
+        # Abweichung: jemand hat am TRV gedreht oder Befehl kam nicht an
+        if info and info["state"] == SYNC_PENDING and info["expected"] == sp:
+            return  # Prüfung läuft bereits
         last = self._sent.get(trv)
-        if current_sp is not None and abs(float(current_sp) - sp) < 0.5 and st.state != "off":
+        if not force and last and last[0] == sp and (now - last[1]).total_seconds() < TRV_MIN_RESEND:
+            if info and info["state"] == SYNC_OK:
+                info["state"] = SYNC_DRIFT
             return
-        if not force and last and (now - last[1]).total_seconds() < TRV_MIN_RESEND:
+        await self._write_trv(trv, sp, attempt=1)
+
+    async def _write_trv(self, trv: str, sp: float, attempt: int) -> None:
+        st = self.hass.states.get(trv)
+        if st is None or st.state in BAD:
+            self.sync[trv] = {"state": SYNC_UNAVAILABLE, "expected": sp, "attempts": attempt - 1}
             return
         data: dict[str, Any] = {"entity_id": trv, "temperature": sp}
         if st.state != "heat" and "heat" in (st.attributes.get("hvac_modes") or []):
             data["hvac_mode"] = "heat"
-        _LOGGER.info("%s: %s → %.1f °C (%s)", self.name, trv, sp, self.status)
+        _LOGGER.info("%s: %s → %.1f °C (%s, Versuch %d)", self.name, trv, sp, self.status, attempt)
+        self.sync[trv] = {"state": SYNC_PENDING, "expected": sp, "attempts": attempt}
+        self._sent[trv] = (sp, dt_util.now())
         await self.hass.services.async_call("climate", "set_temperature", data, blocking=False)
-        self._sent[trv] = (sp, now)
+        delay = SYNC_VERIFY_DELAY * attempt  # 20 s, 40 s, 60 s …
+        if old := self._timers.pop(trv, None):
+            old()
+        self._timers[trv] = async_call_later(
+            self.hass, delay, lambda _now: self.hass.async_create_task(self._verify(trv, sp, attempt))
+        )
+
+    async def async_stop(self) -> None:
+        for t in self._timers.values():
+            t()
+        self._timers.clear()
+        await super().async_stop()
+
+    async def _verify(self, trv: str, sp: float, attempt: int) -> None:
+        self._timers.pop(trv, None)
+        if self.shadow:
+            return
+        info = self.sync.get(trv)
+        if not info or info["expected"] != sp:
+            return  # inzwischen neuer Sollwert
+        st = self.hass.states.get(trv)
+        if st is not None and st.state not in BAD and self._trv_matches(st, sp):
+            info["state"] = SYNC_OK
+            if trv in self._failed_notified:
+                self._failed_notified.discard(trv)
+                persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_{trv}")
+        elif attempt < SYNC_MAX_RETRIES:
+            await self._write_trv(trv, sp, attempt + 1)
+            return
+        else:
+            info["state"] = SYNC_FAILED
+            _LOGGER.warning("%s: %s übernimmt %.1f °C nicht (%d Versuche)", self.name, trv, sp, attempt)
+            if trv not in self._failed_notified:
+                self._failed_notified.add(trv)
+                persistent_notification.async_create(
+                    self.hass,
+                    f"{trv} hat {sp} °C nach {attempt} Versuchen nicht übernommen. "
+                    "Batterie/Funkverbindung prüfen. Neuer Versuch in 10 Minuten.",
+                    title=f"Heizklima {self.name}: Thermostat reagiert nicht",
+                    notification_id=f"{DOMAIN}_{trv}",
+                )
+        async_dispatcher_send(self.hass, SIGNAL_ROOM_UPDATE.format(self.entry.entry_id))
+
+    @property
+    def sync_state(self) -> str:
+        if self.shadow:
+            return SYNC_SHADOW
+        states = [i["state"] for i in self.sync.values()]
+        for s in (SYNC_FAILED, SYNC_UNAVAILABLE, SYNC_PENDING, SYNC_DRIFT):
+            if s in states:
+                return s
+        return SYNC_OK
 
     async def _pv_heater(self, on: bool) -> None:
         ent = _opt(self.entry, CONF_PV_HEATER)

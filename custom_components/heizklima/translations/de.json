@@ -146,6 +146,17 @@
    },
    "aussentemperatur": {
     "name": "Außentemperatur"
+   },
+   "synchronisierung": {
+    "name": "Synchronisierung",
+    "state": {
+     "ok": "OK",
+     "ausstehend": "Ausstehend",
+     "fehlgeschlagen": "Fehlgeschlagen",
+     "abweichung": "Abweichung",
+     "nicht_erreichbar": "Nicht erreichbar",
+     "schattenmodus": "Schattenmodus"
+    }
    }
   },
   "binary_sensor": {

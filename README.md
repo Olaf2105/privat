@@ -9,6 +9,7 @@ Schlanke Heizungssteuerung für Home Assistant – ein Zuhause-Eintrag plus ein 
 - Fenster mit Verzögerung, Fremdwärme (Ofen) pausiert den Raum
 - Taupunkt, absolute Feuchte, Feuchte an der Wand, Schimmelrisiko, Lüftungsempfehlung
 - PV-Überschuss → Klimaanlage heizt statt Gas (Hysterese + 10 min Haltezeit)
+- Sync-Prüfung: TRV-Sollwert wird nach 20 s geprüft, bis zu 5 Versuche, danach Meldung; manuelle Änderungen am TRV werden erkannt
 - Wolf-Sollwertkorrektur nach Wärmebedarf der Räume (max. alle 30 min)
 
 ## Sicherheit

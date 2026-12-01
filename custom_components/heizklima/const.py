@@ -69,3 +69,13 @@ PV_HOLD = 600              # s Bedingung muss stabil sein
 
 SIGNAL_HOME_UPDATE = "heizklima_home_update"
 SIGNAL_ROOM_UPDATE = "heizklima_room_update_{}"
+
+# Sync-Prüfung
+SYNC_VERIFY_DELAY = 20     # s, wächst je Versuch
+SYNC_MAX_RETRIES = 5
+SYNC_OK = "ok"
+SYNC_PENDING = "ausstehend"
+SYNC_FAILED = "fehlgeschlagen"
+SYNC_DRIFT = "abweichung"
+SYNC_UNAVAILABLE = "nicht_erreichbar"
+SYNC_SHADOW = "schattenmodus"
