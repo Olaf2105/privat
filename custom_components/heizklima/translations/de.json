@@ -182,6 +182,9 @@
    },
    "schreiben": {
     "name": "Wolf & PV schreiben"
+   },
+   "pv_klima_erlaubt": {
+    "name": "Klima per PV zuschalten"
    }
   }
  }

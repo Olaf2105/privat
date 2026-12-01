@@ -5,7 +5,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import CONF_ENTRY_TYPE, TYPE_HOME
+from .const import CONF_ENTRY_TYPE, CONF_PV_HEATER, TYPE_HOME
 from .entity import HeizklimaEntity
 
 
@@ -13,7 +13,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
     if entry.data.get(CONF_ENTRY_TYPE) == TYPE_HOME:
         async_add_entities([WriteSwitch(entry)])
     else:
-        async_add_entities([ShadowSwitch(entry)])
+        entities = [ShadowSwitch(entry)]
+        if entry.options.get(CONF_PV_HEATER, entry.data.get(CONF_PV_HEATER)):
+            entities.append(PvAllowedSwitch(entry))
+        async_add_entities(entities)
 
 
 class ShadowSwitch(HeizklimaEntity, SwitchEntity, RestoreEntity):
@@ -71,3 +74,27 @@ class WriteSwitch(HeizklimaEntity, SwitchEntity, RestoreEntity):
             if room.pv_heating and not room.shadow:
                 await room._pv_heater(False)
         await self.ctrl._evaluate()
+
+
+class PvAllowedSwitch(HeizklimaEntity, SwitchEntity, RestoreEntity):
+    """Aus = Klimaanlage wird nie per PV-Überschuss zugeschaltet."""
+
+    _attr_icon = "mdi:air-conditioner"
+
+    def __init__(self, entry):
+        super().__init__(entry, "pv_klima_erlaubt")
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        self.ctrl.pv_allowed = last is None or last.state != "off"
+
+    @property
+    def is_on(self):
+        return self.ctrl.pv_allowed
+
+    async def async_turn_on(self, **kwargs):
+        await self.ctrl.async_set_pv_allowed(True)
+
+    async def async_turn_off(self, **kwargs):
+        await self.ctrl.async_set_pv_allowed(False)

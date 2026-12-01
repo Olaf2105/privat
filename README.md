@@ -14,6 +14,7 @@ Schlanke Heizungssteuerung für Home Assistant – ein Zuhause-Eintrag plus ein 
 
 ## Sicherheit
 - **Schattenmodus** je Raum (Standard: an): rechnet und zeigt an, schreibt nichts.
+- **Klima per PV zuschalten** je Raum mit Klimaanlage (Standard: an): aus = Klima wird nie automatisch zugeschaltet, eine laufende PV-Klima geht sofort aus.
 - **Wolf & PV schreiben** (Standard: aus): erst dann werden Wolf und Klimaanlage geschaltet. Beim Ausschalten wird die Wolf-Korrektur auf den Basiswert zurückgesetzt.
 
 ## Status-Werte

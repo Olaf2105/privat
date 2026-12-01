@@ -238,6 +238,7 @@ class RoomController(Base):
         self.vent_minutes = 0
         self.pv_candidate = False
         self.pv_heating = False
+        self.pv_allowed = True  # Schalter „Klima zuschalten erlaubt“
 
     @property
     def home(self) -> HomeController | None:
@@ -290,6 +291,12 @@ class RoomController(Base):
 
     async def async_set_off(self, off: bool) -> None:
         self.hvac_off = off
+        await self.async_evaluate(force=True)
+
+    async def async_set_pv_allowed(self, allowed: bool) -> None:
+        self.pv_allowed = allowed
+        if not allowed and self.pv_heating and not self.shadow:
+            await self._pv_heater(False)
         await self.async_evaluate(force=True)
 
     async def async_set_shadow(self, shadow: bool) -> None:
@@ -402,7 +409,7 @@ class RoomController(Base):
                 await self._send_trv(trv, sp, now, force or status_changed)
 
         # PV-Heizen
-        self.pv_candidate = bool(_opt(e, CONF_PV_HEATER)) and self.status in (
+        self.pv_candidate = self.pv_allowed and bool(_opt(e, CONF_PV_HEATER)) and self.status in (
             logic.S_HEAT, logic.S_PREHEAT, logic.S_MANUAL
         )
         want_pv = bool(home and home.pv_active and self.pv_candidate)
