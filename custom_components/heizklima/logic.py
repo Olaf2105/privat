@@ -139,6 +139,7 @@ S_OFF = "aus"
 S_EMPTY = "raum_leer"
 S_NO_SENSOR = "sensor_fehlt"
 S_BOOST = "boost"
+S_GUESTS = "gaeste"
 
 
 @dataclass
@@ -165,6 +166,7 @@ class RoomInput:
     schedule_next_on: datetime | None = None
     schedule_temp: float | None = None
     boost: bool = False
+    guest_temp: float | None = None  # gesetzt = Gäste da und Gästeraum
     boost_delta: float = 2.0
 
 
@@ -192,6 +194,10 @@ def decide(r: RoomInput) -> tuple[float, str]:
         return r.comfort + r.boost_delta, S_BOOST
     if r.external_heat:
         return r.eco, S_STOVE
+    if r.guest_temp is not None and r.manual_target is None:
+        # Gäste: rund um die Uhr warm, nachts 1 K weniger, Anwesenheit egal
+        day = r.schedule_on if r.schedule_on is not None else _in_day(r.now.time(), r.day_start, r.day_end)
+        return (r.guest_temp if day else r.guest_temp - 1.0), S_GUESTS
     if r.manual_target is not None:
         return r.manual_target, S_MANUAL
     if r.presence == AWAY_LONG:

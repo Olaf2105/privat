@@ -44,6 +44,7 @@ CONF_DAY_START = "day_start"
 CONF_DAY_END = "day_end"
 CONF_PREHEAT = "preheat"
 CONF_HUMIDITY_LIMIT = "humidity_limit"
+CONF_GUEST_TEMP = "guest_temp"          # >0 = Gästeraum mit dieser Temperatur
 CONF_BOOST_MINUTES = "boost_minutes"
 CONF_BOOST_DELTA = "boost_delta"
 CONF_ROOM_EMPTY_MIN = "room_empty_min"    # 0 = aus

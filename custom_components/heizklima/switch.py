@@ -11,7 +11,7 @@ from .entity import HeizklimaEntity
 
 async def async_setup_entry(hass, entry, async_add_entities):
     if entry.data.get(CONF_ENTRY_TYPE) == TYPE_HOME:
-        async_add_entities([WriteSwitch(entry)])
+        async_add_entities([WriteSwitch(entry), GuestSwitch(entry)])
     else:
         entities = [ShadowSwitch(entry), BoostSwitch(entry)]
         if entry.options.get(CONF_PV_HEATER, entry.data.get(CONF_PV_HEATER)):
@@ -122,3 +122,29 @@ class BoostSwitch(HeizklimaEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs):
         await self.ctrl.async_set_boost(False)
+
+
+class GuestSwitch(HeizklimaEntity, SwitchEntity, RestoreEntity):
+    """Gäste da: Gästeräume auf Gästetemperatur, Haus gilt als bewohnt."""
+
+    _attr_icon = "mdi:account-multiple"
+
+    def __init__(self, entry):
+        super().__init__(entry, "gaeste")
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        self.ctrl.guests = last is not None and last.state == "on"
+
+    @property
+    def is_on(self):
+        return self.ctrl.guests
+
+    async def async_turn_on(self, **kwargs):
+        self.ctrl.guests = True
+        await self.ctrl._evaluate()
+
+    async def async_turn_off(self, **kwargs):
+        self.ctrl.guests = False
+        await self.ctrl._evaluate()

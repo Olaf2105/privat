@@ -74,6 +74,7 @@ def room_schema(cur: dict, with_name: bool) -> vol.Schema:
         _opt_key(CONF_DAY_END, cur, True): sel.TimeSelector(),
         _opt_key(CONF_PREHEAT, cur, True): sel.BooleanSelector(),
         _opt_key(CONF_HUMIDITY_LIMIT, cur, True): _num(40, 90, 1, "%"),
+        _opt_key(CONF_GUEST_TEMP, cur): _num(0, 26, 0.5, "°C"),
         _opt_key(CONF_BOOST_MINUTES, cur, True): _num(5, 180, 5, "min"),
         _opt_key(CONF_BOOST_DELTA, cur, True): _num(0.5, 5, 0.5, "K"),
     })

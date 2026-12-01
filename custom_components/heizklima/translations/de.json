@@ -47,7 +47,8 @@
      "humidity_limit": "Feuchtegrenze Lüften",
      "schedule": "Zeitplan (optional, ersetzt Tag/Nacht-Zeiten)",
      "boost_minutes": "Boost-Dauer",
-     "boost_delta": "Boost über Komfort"
+     "boost_delta": "Boost über Komfort",
+     "guest_temp": "Gästetemperatur (leer/0 = kein Gästeraum)"
     }
    }
   },
@@ -96,7 +97,8 @@
      "battery_stop": "PV-Heizen aus unter Speicher",
      "schedule": "Zeitplan (optional, ersetzt Tag/Nacht-Zeiten)",
      "boost_minutes": "Boost-Dauer",
-     "boost_delta": "Boost über Komfort"
+     "boost_delta": "Boost über Komfort",
+     "guest_temp": "Gästetemperatur (leer/0 = kein Gästeraum)"
     }
    }
   }
@@ -117,7 +119,8 @@
      "aus": "Aus",
      "raum_leer": "Raum leer",
      "sensor_fehlt": "Sensor fehlt",
-     "boost": "Boost"
+     "boost": "Boost",
+     "gaeste": "Gäste"
     }
    },
    "waermebedarf": {
@@ -195,6 +198,9 @@
    },
    "boost": {
     "name": "Boost"
+   },
+   "gaeste": {
+    "name": "Gäste da"
    }
   }
  }

@@ -83,6 +83,7 @@ class HomeController(Base):
     def __init__(self, hass, entry) -> None:
         super().__init__(hass, entry)
         self.write_enabled = False  # Schalter „Wolf & PV schreiben“
+        self.guests = False         # Schalter „Gäste da“
         self.presence = logic.PresenceDebouncer(
             delay=timedelta(minutes=_opt(entry, CONF_AWAY_DELAY)),
             long_after=timedelta(hours=_opt(entry, CONF_AWAY_LONG_HOURS)),
@@ -131,7 +132,8 @@ class HomeController(Base):
         self.persons_home = [
             p for p in persons if (s := self.hass.states.get(p)) and s.state == STATE_HOME
         ]
-        self.presence.update(bool(self.persons_home) or not persons, now)
+        # Gäste im Haus zählen als „zuhause“
+        self.presence.update(bool(self.persons_home) or not persons or self.guests, now)
 
         self.outdoor_temp = self.num(_opt(e, CONF_OUTDOOR_TEMP))
         if self.outdoor_temp is None:
@@ -399,13 +401,17 @@ class RoomController(Base):
             schedule_next_on=sched_next,
             schedule_temp=sched_temp,
             boost=self.boost_until is not None,
+            guest_temp=(
+                _opt(e, CONF_GUEST_TEMP)
+                if home and home.guests and (_opt(e, CONF_GUEST_TEMP) or 0) > 0 else None
+            ),
             boost_delta=_opt(e, CONF_BOOST_DELTA),
         )
         self.target, self.status = logic.decide(inp)
         if self.status == logic.S_NO_SENSOR:
             _LOGGER.debug("%s: kein Temperaturwert", self.name)
 
-        heat_ok = self.status in (logic.S_BOOST, logic.S_HEAT, logic.S_IDLE, logic.S_PREHEAT, logic.S_MANUAL,
+        heat_ok = self.status in (logic.S_GUESTS, logic.S_BOOST, logic.S_HEAT, logic.S_IDLE, logic.S_PREHEAT, logic.S_MANUAL,
                                   logic.S_NIGHT, logic.S_EMPTY, logic.S_AWAY)
         self.demand = round(self.target - self.current, 1) if heat_ok and self.current is not None else None
 
