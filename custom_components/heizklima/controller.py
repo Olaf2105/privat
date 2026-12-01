@@ -1,0 +1,426 @@
+"""Regler für Zuhause (Hub) und Räume."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, time, timedelta
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_HOME, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from . import logic
+from .const import *  # noqa: F403
+
+_LOGGER = logging.getLogger(__name__)
+
+BAD = (None, STATE_UNAVAILABLE, STATE_UNKNOWN, "")
+
+
+def _opt(entry: ConfigEntry, key: str) -> Any:
+    if key in entry.options:
+        return entry.options[key]
+    if key in entry.data:
+        return entry.data[key]
+    return DEFAULTS.get(key)
+
+
+def _time(val: str | None, fallback: str) -> time:
+    try:
+        return time.fromisoformat(val or fallback)
+    except ValueError:
+        return time.fromisoformat(fallback)
+
+
+class Base:
+    """Gemeinsame Helfer."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self.entry = entry
+        self._unsubs: list = []
+
+    def num(self, entity_id: str | None, attr: str | None = None) -> float | None:
+        if not entity_id:
+            return None
+        st = self.hass.states.get(entity_id)
+        if st is None:
+            return None
+        raw = st.attributes.get(attr) if attr else st.state
+        if raw in BAD:
+            return None
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return None
+
+    def is_on(self, entity_id: str | None) -> bool:
+        st = self.hass.states.get(entity_id) if entity_id else None
+        return st is not None and st.state == STATE_ON
+
+    async def async_stop(self) -> None:
+        for u in self._unsubs:
+            u()
+        self._unsubs.clear()
+
+
+# ====================================================================== Hub
+
+
+class HomeController(Base):
+    """Anwesenheit, Außenwerte, PV-Überschuss, Wolf-Korrektur."""
+
+    def __init__(self, hass, entry) -> None:
+        super().__init__(hass, entry)
+        self.write_enabled = False  # Schalter „Wolf & PV schreiben“
+        self.presence = logic.PresenceDebouncer(
+            delay=timedelta(minutes=_opt(entry, CONF_AWAY_DELAY)),
+            long_after=timedelta(hours=_opt(entry, CONF_AWAY_LONG_HOURS)),
+        )
+        self.pv = logic.PvSwitch(
+            start_w=_opt(entry, CONF_PV_START_W),
+            stop_w=_opt(entry, CONF_PV_STOP_W),
+            hold=timedelta(seconds=PV_HOLD),
+        )
+        self.rooms: dict[str, RoomController] = {}
+        self.outdoor_temp: float | None = None
+        self.outdoor_humidity: float | None = None
+        self.surplus_w: float | None = None
+        self.pv_active = False
+        self.wolf_target: int | None = None
+        self.wolf_current: float | None = None
+        self.wolf_reason = ""
+        self.demand: float | None = None
+        self.persons_home: list[str] = []
+        self._wolf_last_write: datetime | None = None
+
+    async def async_start(self) -> None:
+        watch = [*(_opt(self.entry, CONF_PERSONS) or [])]
+        for k in (CONF_GRID_POWER, CONF_OUTDOOR_TEMP, CONF_OUTDOOR_HUMIDITY, CONF_WEATHER):
+            if _opt(self.entry, k):
+                watch.append(_opt(self.entry, k))
+        if watch:
+            self._unsubs.append(async_track_state_change_event(self.hass, watch, self._on_change))
+        self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))
+        await self._evaluate()
+
+    @callback
+    def _on_change(self, _event: Event) -> None:
+        self.hass.async_create_task(self._evaluate())
+
+    async def _tick(self, _now) -> None:
+        await self._evaluate()
+
+    async def _evaluate(self) -> None:
+        now = dt_util.now()
+        e = self.entry
+
+        persons = _opt(e, CONF_PERSONS) or []
+        self.persons_home = [
+            p for p in persons if (s := self.hass.states.get(p)) and s.state == STATE_HOME
+        ]
+        self.presence.update(bool(self.persons_home) or not persons, now)
+
+        self.outdoor_temp = self.num(_opt(e, CONF_OUTDOOR_TEMP))
+        if self.outdoor_temp is None:
+            self.outdoor_temp = self.num(_opt(e, CONF_WEATHER), "temperature")
+        self.outdoor_humidity = self.num(_opt(e, CONF_OUTDOOR_HUMIDITY))
+        if self.outdoor_humidity is None:
+            self.outdoor_humidity = self.num(_opt(e, CONF_WEATHER), "humidity")
+
+        grid = self.num(_opt(e, CONF_GRID_POWER))
+        self.surplus_w = -grid if grid is not None else None
+        pv_allowed = (
+            self.presence.state == logic.HOME
+            and (self.outdoor_temp is None or self.outdoor_temp >= _opt(e, CONF_PV_MIN_OUTDOOR))
+            and any(r.pv_candidate for r in self.rooms.values())
+        )
+        self.pv_active = self.pv.update(self.surplus_w, pv_allowed, now)
+
+        await self._wolf(now)
+        async_dispatcher_send(self.hass, SIGNAL_HOME_UPDATE)
+
+    async def _wolf(self, now: datetime) -> None:
+        ent = _opt(self.entry, CONF_WOLF_CORRECTION)
+        self.wolf_current = self.num(ent)
+        demands = [r.demand for r in self.rooms.values() if r.demand is not None]
+        self.demand = round(max(demands), 1) if demands else None
+        if not ent:
+            self.wolf_target, self.wolf_reason = None, "nicht konfiguriert"
+            return
+        base = int(_opt(self.entry, CONF_WOLF_BASE))
+        delta = logic.wolf_delta(demands, int(_opt(self.entry, CONF_WOLF_MAX_DELTA)))
+        self.wolf_target = base + delta
+        self.wolf_reason = (
+            f"max. Bedarf {self.demand} K → {delta:+d}" if demands else "kein Raum braucht Wärme"
+        )
+        if not self.write_enabled or self.wolf_current is None:
+            return
+        if self.wolf_current == self.wolf_target:
+            return
+        if self._wolf_last_write and (now - self._wolf_last_write).total_seconds() < WOLF_MIN_INTERVAL:
+            return
+        _LOGGER.info("Wolf Sollwertkorrektur %s → %s (%s)", self.wolf_current, self.wolf_target, self.wolf_reason)
+        await self.hass.services.async_call(
+            "number", "set_value", {"entity_id": ent, "value": self.wolf_target}, blocking=False
+        )
+        self._wolf_last_write = now
+
+    async def async_restore_wolf_base(self) -> None:
+        """Beim Abschalten des Schreibens auf den Basiswert zurück."""
+        ent = _opt(self.entry, CONF_WOLF_CORRECTION)
+        if ent:
+            await self.hass.services.async_call(
+                "number", "set_value",
+                {"entity_id": ent, "value": int(_opt(self.entry, CONF_WOLF_BASE))}, blocking=False,
+            )
+
+
+# ====================================================================== Raum
+
+
+class RoomController(Base):
+    """Regelt einen Raum. Im Schattenmodus wird nur gerechnet."""
+
+    def __init__(self, hass, entry) -> None:
+        super().__init__(hass, entry)
+        self.name: str = entry.data.get(CONF_NAME, entry.title)
+        self.shadow = True
+        self.hvac_off = False
+        self.manual_target: float | None = None
+        self.manual_until: datetime | None = None
+        self.rate = logic.HeatRate()
+        self.offsets: dict[str, logic.TrvOffset] = {}
+        self.planned: dict[str, float] = {}
+        self._sent: dict[str, tuple[float, datetime]] = {}
+        self._window_since: datetime | None = None
+        self._empty_since: datetime | None = None
+        self._last_status: str | None = None
+        self._store = Store(hass, 1, f"{DOMAIN}.room_{entry.entry_id}")
+        self._lock = asyncio.Lock()
+        # Ergebnisse
+        self.current: float | None = None
+        self.humidity: float | None = None
+        self.target: float = 20.0
+        self.status: str = logic.S_IDLE
+        self.window_open = False
+        self.demand: float | None = None
+        self.dew_point: float | None = None
+        self.abs_humidity: float | None = None
+        self.mold: bool = False
+        self.mold_rh_wall: float | None = None
+        self.vent: str = logic.VENT_OK
+        self.vent_minutes = 0
+        self.pv_candidate = False
+        self.pv_heating = False
+
+    @property
+    def home(self) -> HomeController | None:
+        return self.hass.data.get(DOMAIN, {}).get("home")
+
+    async def async_start(self) -> None:
+        if data := await self._store.async_load():
+            self.rate.rate = data.get("rate", 1.0)
+            self.rate.episodes = data.get("episodes", 0)
+        e = self.entry
+        watch = [
+            *(_opt(e, CONF_TRVS) or []),
+            *(_opt(e, CONF_WINDOWS) or []),
+            *(_opt(e, CONF_PRESENCE) or []),
+        ]
+        for k in (CONF_TEMP_SENSOR, CONF_HUMIDITY_SENSOR, CONF_EXTERNAL_HEAT):
+            if _opt(e, k):
+                watch.append(_opt(e, k))
+        self._unsubs.append(async_track_state_change_event(self.hass, watch, self._on_change))
+        self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))
+        self._unsubs.append(async_dispatcher_connect(self.hass, SIGNAL_HOME_UPDATE, self._on_home))
+        await self.async_evaluate()
+
+    @callback
+    def _on_change(self, _event: Event) -> None:
+        self.hass.async_create_task(self.async_evaluate())
+
+    @callback
+    def _on_home(self) -> None:
+        self.hass.async_create_task(self.async_evaluate(from_home=True))
+
+    async def _tick(self, _now) -> None:
+        await self.async_evaluate()
+
+    # ------------------------------------------------------------ Bedienung
+
+    async def async_set_manual(self, temp: float) -> None:
+        now = dt_util.now()
+        e = self.entry
+        start = _time(_opt(e, CONF_DAY_START), DEFAULTS[CONF_DAY_START])
+        end = _time(_opt(e, CONF_DAY_END), DEFAULTS[CONF_DAY_END])
+        nxt = min(logic.minutes_until(now, start), logic.minutes_until(now, end))
+        self.manual_target = temp
+        self.manual_until = now + timedelta(minutes=nxt)
+        await self.async_evaluate(force=True)
+
+    async def async_clear_manual(self) -> None:
+        self.manual_target = self.manual_until = None
+        await self.async_evaluate(force=True)
+
+    async def async_set_off(self, off: bool) -> None:
+        self.hvac_off = off
+        await self.async_evaluate(force=True)
+
+    async def async_set_shadow(self, shadow: bool) -> None:
+        self.shadow = shadow
+        self._sent.clear()
+        if shadow and self.pv_heating:
+            await self._pv_heater(False)
+        if not shadow:
+            self.pv_heating = False  # Schatten-Anzeige verwerfen
+        await self.async_evaluate(force=True)
+
+    # ------------------------------------------------------------ Kern
+
+    async def async_evaluate(self, force: bool = False, from_home: bool = False) -> None:
+        async with self._lock:
+            await self._evaluate(force)
+
+    async def _evaluate(self, force: bool) -> None:
+        now = dt_util.now()
+        e = self.entry
+        home = self.home
+
+        trvs = _opt(e, CONF_TRVS) or []
+        self.current = self.num(_opt(e, CONF_TEMP_SENSOR))
+        if self.current is None and trvs:
+            self.current = self.num(trvs[0], "current_temperature")
+        self.humidity = self.num(_opt(e, CONF_HUMIDITY_SENSOR))
+
+        # Fenster mit Verzögerung
+        raw_open = any(self.is_on(w) for w in (_opt(e, CONF_WINDOWS) or []))
+        if raw_open:
+            self._window_since = self._window_since or now
+            self.window_open = (now - self._window_since).total_seconds() >= _opt(e, CONF_WINDOW_DELAY)
+        else:
+            self._window_since, self.window_open = None, False
+
+        # Raum leer (optional)
+        empty_min = _opt(e, CONF_ROOM_EMPTY_MIN) or 0
+        room_empty = False
+        pres = _opt(e, CONF_PRESENCE) or []
+        if empty_min and pres:
+            if any(self.is_on(p) for p in pres):
+                self._empty_since = None
+            else:
+                self._empty_since = self._empty_since or now
+                room_empty = (now - self._empty_since) >= timedelta(minutes=empty_min)
+
+        if self.manual_until and now >= self.manual_until:
+            self.manual_target = self.manual_until = None
+
+        inp = logic.RoomInput(
+            now=now,
+            current=self.current,
+            comfort=_opt(e, CONF_COMFORT),
+            night=_opt(e, CONF_NIGHT),
+            eco=_opt(e, CONF_ECO),
+            away_long=_opt(e, CONF_AWAY_LONG),
+            day_start=_time(_opt(e, CONF_DAY_START), DEFAULTS[CONF_DAY_START]),
+            day_end=_time(_opt(e, CONF_DAY_END), DEFAULTS[CONF_DAY_END]),
+            presence=home.presence.state if home else logic.HOME,
+            window_open=self.window_open,
+            external_heat=self.is_on(_opt(e, CONF_EXTERNAL_HEAT)),
+            hvac_off=self.hvac_off,
+            manual_target=self.manual_target,
+            room_empty=room_empty,
+            preheat=_opt(e, CONF_PREHEAT),
+            heat_rate=self.rate.rate,
+        )
+        self.target, self.status = logic.decide(inp)
+        if self.status == logic.S_NO_SENSOR:
+            _LOGGER.debug("%s: kein Temperaturwert", self.name)
+
+        heat_ok = self.status in (logic.S_HEAT, logic.S_IDLE, logic.S_PREHEAT, logic.S_MANUAL,
+                                  logic.S_NIGHT, logic.S_EMPTY, logic.S_AWAY)
+        self.demand = round(self.target - self.current, 1) if heat_ok and self.current is not None else None
+
+        # Lernen
+        heating = self.current is not None and self.target - self.current > 0.3 and heat_ok
+        before = self.rate.episodes
+        self.rate.track(heating, self.current, now)
+        if self.rate.episodes != before:
+            await self._store.async_save(self.rate.as_dict())
+
+        # Feuchte / Schimmel / Lüften
+        t_out = home.outdoor_temp if home else None
+        rh_out = home.outdoor_humidity if home else None
+        if self.current is not None and self.humidity is not None:
+            self.dew_point = logic.dew_point(self.current, self.humidity)
+            self.abs_humidity = logic.abs_humidity(self.current, self.humidity)
+            self.mold, self.mold_rh_wall = logic.mold_risk(self.current, self.humidity, t_out)
+            self.vent, self.vent_minutes = logic.ventilation(
+                self.current, self.humidity, t_out, rh_out, _opt(e, CONF_HUMIDITY_LIMIT)
+            )
+        else:
+            self.dew_point = self.abs_humidity = self.mold_rh_wall = None
+            self.mold, self.vent, self.vent_minutes = False, logic.VENT_OK, 0
+
+        # Thermostate
+        self.planned = {}
+        for trv in trvs:
+            off = self.offsets.setdefault(trv, logic.TrvOffset())
+            off.update(self.num(trv, "current_temperature"), self.current)
+            self.planned[trv] = logic.trv_setpoint(self.target, off.value)
+
+        status_changed = self.status != self._last_status
+        self._last_status = self.status
+        if not self.shadow:
+            for trv, sp in self.planned.items():
+                await self._send_trv(trv, sp, now, force or status_changed)
+
+        # PV-Heizen
+        self.pv_candidate = bool(_opt(e, CONF_PV_HEATER)) and self.status in (
+            logic.S_HEAT, logic.S_PREHEAT, logic.S_MANUAL
+        )
+        want_pv = bool(home and home.pv_active and self.pv_candidate)
+        if not self.shadow and home and home.write_enabled and want_pv != self.pv_heating:
+            await self._pv_heater(want_pv)
+        elif self.shadow:
+            self.pv_heating = want_pv  # nur Anzeige
+
+        async_dispatcher_send(self.hass, SIGNAL_ROOM_UPDATE.format(e.entry_id))
+
+    async def _send_trv(self, trv: str, sp: float, now: datetime, force: bool) -> None:
+        st = self.hass.states.get(trv)
+        if st is None or st.state in BAD:
+            return
+        current_sp = st.attributes.get("temperature")
+        last = self._sent.get(trv)
+        if current_sp is not None and abs(float(current_sp) - sp) < 0.5 and st.state != "off":
+            return
+        if not force and last and (now - last[1]).total_seconds() < TRV_MIN_RESEND:
+            return
+        data: dict[str, Any] = {"entity_id": trv, "temperature": sp}
+        if st.state != "heat" and "heat" in (st.attributes.get("hvac_modes") or []):
+            data["hvac_mode"] = "heat"
+        _LOGGER.info("%s: %s → %.1f °C (%s)", self.name, trv, sp, self.status)
+        await self.hass.services.async_call("climate", "set_temperature", data, blocking=False)
+        self._sent[trv] = (sp, now)
+
+    async def _pv_heater(self, on: bool) -> None:
+        ent = _opt(self.entry, CONF_PV_HEATER)
+        if not ent:
+            return
+        if on:
+            await self.hass.services.async_call(
+                "climate", "set_temperature",
+                {"entity_id": ent, "temperature": self.target, "hvac_mode": "heat"}, blocking=False,
+            )
+        else:
+            await self.hass.services.async_call(
+                "climate", "set_hvac_mode", {"entity_id": ent, "hvac_mode": "off"}, blocking=False
+            )
+        self.pv_heating = on
+        _LOGGER.info("%s: PV-Heizen %s", self.name, "an" if on else "aus")

@@ -1,0 +1,171 @@
+{
+ "config": {
+  "step": {
+   "home": {
+    "title": "Heizklima – Zuhause",
+    "description": "Globale Einstellungen: Personen, Außenwerte, PV-Überschuss und Wolf-Heizung.",
+    "data": {
+     "persons": "Personen",
+     "away_delay": "„Weg“ erst nach",
+     "away_long_hours": "„Lange weg“ nach",
+     "weather": "Wetter-Entität",
+     "outdoor_temp": "Außentemperatur-Sensor",
+     "outdoor_humidity": "Außenfeuchte-Sensor",
+     "grid_power": "Netzleistung (+ Bezug / − Einspeisung)",
+     "pv_start_w": "PV-Heizen ab Einspeisung",
+     "pv_stop_w": "PV-Heizen stoppen ab Netzbezug",
+     "pv_min_outdoor": "PV-Heizen nur ab Außentemperatur",
+     "wolf_correction": "Wolf Sollwertkorrektur (number)",
+     "wolf_base": "Wolf Basiswert",
+     "wolf_max_delta": "Wolf max. Abweichung"
+    }
+   },
+   "room": {
+    "title": "Heizklima – Raum",
+    "description": "Ein Raum mit Thermostaten und Sensoren.",
+    "data": {
+     "name": "Name",
+     "temp_sensor": "Temperatursensor",
+     "humidity_sensor": "Feuchtesensor",
+     "trvs": "Thermostate",
+     "windows": "Fensterkontakte",
+     "window_delay": "Fenster-Verzögerung",
+     "external_heat": "Fremdwärme aktiv (z. B. Ofen)",
+     "pv_heater": "Klimaanlage für PV-Heizen",
+     "presence": "Präsenzmelder",
+     "room_empty_min": "Raum leer → −1 K nach (0 = aus)",
+     "comfort": "Komfort",
+     "night": "Nacht",
+     "eco": "Abwesend (kurz)",
+     "away_long": "Abwesend (lang)",
+     "day_start": "Tag beginnt",
+     "day_end": "Tag endet",
+     "preheat": "Vorheizen (gelernt)",
+     "humidity_limit": "Feuchtegrenze Lüften"
+    }
+   }
+  },
+  "error": {
+   "already_configured": "Raum existiert bereits"
+  }
+ },
+ "options": {
+  "step": {
+   "init": {
+    "title": "Einstellungen",
+    "data": {
+     "persons": "Personen",
+     "away_delay": "„Weg“ erst nach",
+     "away_long_hours": "„Lange weg“ nach",
+     "weather": "Wetter-Entität",
+     "outdoor_temp": "Außentemperatur-Sensor",
+     "outdoor_humidity": "Außenfeuchte-Sensor",
+     "grid_power": "Netzleistung (+ Bezug / − Einspeisung)",
+     "pv_start_w": "PV-Heizen ab Einspeisung",
+     "pv_stop_w": "PV-Heizen stoppen ab Netzbezug",
+     "pv_min_outdoor": "PV-Heizen nur ab Außentemperatur",
+     "wolf_correction": "Wolf Sollwertkorrektur (number)",
+     "wolf_base": "Wolf Basiswert",
+     "wolf_max_delta": "Wolf max. Abweichung",
+     "name": "Name",
+     "temp_sensor": "Temperatursensor",
+     "humidity_sensor": "Feuchtesensor",
+     "trvs": "Thermostate",
+     "windows": "Fensterkontakte",
+     "window_delay": "Fenster-Verzögerung",
+     "external_heat": "Fremdwärme aktiv (z. B. Ofen)",
+     "pv_heater": "Klimaanlage für PV-Heizen",
+     "presence": "Präsenzmelder",
+     "room_empty_min": "Raum leer → −1 K nach (0 = aus)",
+     "comfort": "Komfort",
+     "night": "Nacht",
+     "eco": "Abwesend (kurz)",
+     "away_long": "Abwesend (lang)",
+     "day_start": "Tag beginnt",
+     "day_end": "Tag endet",
+     "preheat": "Vorheizen (gelernt)",
+     "humidity_limit": "Feuchtegrenze Lüften"
+    }
+   }
+  }
+ },
+ "entity": {
+  "sensor": {
+   "status": {
+    "name": "Status",
+    "state": {
+     "heizen": "Heizen",
+     "warm": "Warm",
+     "fenster_offen": "Fenster offen",
+     "ofen": "Ofen an",
+     "abwesend": "Abwesend",
+     "nacht": "Nacht",
+     "vorheizen": "Vorheizen",
+     "manuell": "Manuell",
+     "aus": "Aus",
+     "raum_leer": "Raum leer",
+     "sensor_fehlt": "Sensor fehlt"
+    }
+   },
+   "waermebedarf": {
+    "name": "Wärmebedarf"
+   },
+   "taupunkt": {
+    "name": "Taupunkt"
+   },
+   "absolute_feuchte": {
+    "name": "Absolute Feuchte"
+   },
+   "wandfeuchte": {
+    "name": "Feuchte an der Wand"
+   },
+   "lueftung": {
+    "name": "Lüftung",
+    "state": {
+     "ok": "OK",
+     "lueften": "Bitte lüften",
+     "lueften_zwecklos": "Lüften bringt nichts"
+    }
+   },
+   "anwesenheit": {
+    "name": "Anwesenheit",
+    "state": {
+     "zuhause": "Zuhause",
+     "weg": "Weg",
+     "lange_weg": "Lange weg"
+    }
+   },
+   "pv_ueberschuss": {
+    "name": "PV-Überschuss"
+   },
+   "wolf_korrektur_soll": {
+    "name": "Wolf Korrektur (Soll)"
+   },
+   "waermebedarf_max": {
+    "name": "Wärmebedarf max."
+   },
+   "aussentemperatur": {
+    "name": "Außentemperatur"
+   }
+  },
+  "binary_sensor": {
+   "fenster": {
+    "name": "Fenster"
+   },
+   "schimmelrisiko": {
+    "name": "Schimmelrisiko"
+   },
+   "pv_heizen": {
+    "name": "PV-Heizen"
+   }
+  },
+  "switch": {
+   "schattenmodus": {
+    "name": "Schattenmodus"
+   },
+   "schreiben": {
+    "name": "Wolf & PV schreiben"
+   }
+  }
+ }
+}

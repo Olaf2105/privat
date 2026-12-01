@@ -1,0 +1,298 @@
+"""Reine Regellogik ohne Home-Assistant-Abhängigkeiten (testbar)."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from datetime import datetime, time, timedelta
+
+# ---------------------------------------------------------------- Feuchte
+
+
+def abs_humidity(temp: float, rh: float) -> float:
+    """Absolute Feuchte in g/m³ (Magnus)."""
+    sdd = 6.112 * math.exp((17.62 * temp) / (243.12 + temp))
+    return round(216.7 * (rh / 100.0 * sdd) / (273.15 + temp), 1)
+
+
+def dew_point(temp: float, rh: float) -> float:
+    """Taupunkt in °C (Magnus)."""
+    rh = max(rh, 1.0)
+    g = math.log(rh / 100.0) + (17.62 * temp) / (243.12 + temp)
+    return round(243.12 * g / (17.62 - g), 1)
+
+
+def rh_at(temp: float, ah: float) -> float:
+    """Relative Feuchte bei Temperatur temp für absolute Feuchte ah."""
+    sdd = 6.112 * math.exp((17.62 * temp) / (243.12 + temp))
+    return 100.0 * ah * (273.15 + temp) / (216.7 * sdd)
+
+
+def mold_risk(t_in: float, rh_in: float, t_out: float | None, frsi: float = 0.8) -> tuple[bool, float]:
+    """Schimmelrisiko an der kältesten Wandstelle.
+
+    Wandoberfläche ≈ t_out + fRsi * (t_in - t_out); fRsi 0.8 = Ecke/Laibung eines Hauses Bj. 2000. Ab 80 % rF an der Wand
+    gilt Schimmelrisiko (DIN 4108-2). Rückgabe: (Risiko, rF an der Wand).
+    """
+    if t_out is None:
+        t_out = 0.0
+    t_wall = t_out + frsi * (t_in - t_out)
+    rh_wall = min(100.0, rh_at(t_wall, abs_humidity(t_in, rh_in)))
+    return rh_wall >= 80.0, round(rh_wall, 0)
+
+
+VENT_OK = "ok"
+VENT_AIR = "lueften"
+VENT_NO_USE = "lueften_zwecklos"
+
+
+def ventilation(t_in, rh_in, t_out, rh_out, limit) -> tuple[str, int]:
+    """Lüftungsempfehlung + empfohlene Minuten."""
+    if t_in is None or rh_in is None:
+        return VENT_OK, 0
+    too_humid = rh_in >= limit
+    risk, _ = mold_risk(t_in, rh_in, t_out)
+    if not (too_humid or risk):
+        return VENT_OK, 0
+    if t_out is None or rh_out is None:
+        return VENT_AIR, 10
+    if abs_humidity(t_out, rh_out) >= abs_humidity(t_in, rh_in) - 0.5:
+        return VENT_NO_USE, 0
+    minutes = 5 if t_out < 0 else 10 if t_out < 10 else 15
+    return VENT_AIR, minutes
+
+
+# ---------------------------------------------------------------- Anwesenheit
+
+HOME = "zuhause"
+AWAY = "weg"
+AWAY_LONG = "lange_weg"
+
+
+@dataclass
+class PresenceDebouncer:
+    """Entprellt Personen-Anwesenheit: 'weg' erst nach delay Minuten."""
+
+    delay: timedelta
+    long_after: timedelta
+    state: str = HOME
+    _left_at: datetime | None = None
+
+    def update(self, anyone_home: bool, now: datetime) -> str:
+        if anyone_home:
+            self._left_at = None
+            self.state = HOME
+            return self.state
+        if self._left_at is None:
+            self._left_at = now
+        gone = now - self._left_at
+        if gone >= self.long_after:
+            self.state = AWAY_LONG
+        elif gone >= self.delay:
+            self.state = AWAY
+        # Innerhalb der Entprellzeit: alten Zustand halten
+        return self.state
+
+
+# ---------------------------------------------------------------- Lernen
+
+
+@dataclass
+class HeatRate:
+    """Gelernte Aufheizrate in K/h (gleitender Mittelwert über Episoden)."""
+
+    rate: float = 1.0
+    episodes: int = 0
+    _start: tuple[datetime, float] | None = None
+
+    def track(self, heating: bool, temp: float | None, now: datetime) -> None:
+        if temp is None:
+            return
+        if heating and self._start is None:
+            self._start = (now, temp)
+            return
+        if not heating and self._start is not None:
+            t0, temp0 = self._start
+            self._start = None
+            hours = (now - t0).total_seconds() / 3600
+            rise = temp - temp0
+            if hours >= 0.5 and rise >= 0.3:
+                sample = max(0.2, min(5.0, rise / hours))
+                alpha = 0.3 if self.episodes < 5 else 0.15
+                self.rate = round(self.rate + alpha * (sample - self.rate), 2)
+                self.episodes += 1
+
+    def as_dict(self) -> dict:
+        return {"rate": self.rate, "episodes": self.episodes}
+
+
+# ---------------------------------------------------------------- Zielwert
+
+S_HEAT = "heizen"
+S_IDLE = "warm"
+S_WINDOW = "fenster_offen"
+S_STOVE = "ofen"
+S_AWAY = "abwesend"
+S_NIGHT = "nacht"
+S_PREHEAT = "vorheizen"
+S_MANUAL = "manuell"
+S_OFF = "aus"
+S_EMPTY = "raum_leer"
+S_NO_SENSOR = "sensor_fehlt"
+
+
+@dataclass
+class RoomInput:
+    now: datetime
+    current: float | None
+    comfort: float
+    night: float
+    eco: float
+    away_long: float
+    day_start: time
+    day_end: time
+    presence: str = HOME
+    window_open: bool = False
+    external_heat: bool = False
+    hvac_off: bool = False
+    manual_target: float | None = None
+    room_empty: bool = False
+    preheat: bool = True
+    heat_rate: float = 1.0
+    max_preheat_min: int = 120
+
+
+def _in_day(t: time, start: time, end: time) -> bool:
+    if start <= end:
+        return start <= t < end
+    return t >= start or t < end
+
+
+def minutes_until(now: datetime, target: time) -> float:
+    nxt = now.replace(hour=target.hour, minute=target.minute, second=0, microsecond=0)
+    if nxt <= now:
+        nxt += timedelta(days=1)
+    return (nxt - now).total_seconds() / 60
+
+
+def decide(r: RoomInput) -> tuple[float, str]:
+    """Zieltemperatur und Status. Reihenfolge = Priorität."""
+    if r.hvac_off:
+        return 5.0, S_OFF
+    if r.window_open:
+        return 5.0, S_WINDOW
+    if r.external_heat:
+        return r.eco, S_STOVE
+    if r.manual_target is not None:
+        return r.manual_target, S_MANUAL
+    if r.presence == AWAY_LONG:
+        return r.away_long, S_AWAY
+    if r.presence == AWAY:
+        return r.eco, S_AWAY
+
+    day = _in_day(r.now.time(), r.day_start, r.day_end)
+    if day:
+        if r.room_empty:
+            return max(r.eco, r.comfort - 1.0), S_EMPTY
+        return r.comfort, _heat_or_idle(r, r.comfort)
+
+    # Nacht – rechtzeitig vorheizen?
+    if r.preheat and r.current is not None and r.comfort > r.current:
+        need_min = (r.comfort - r.current) / max(r.heat_rate, 0.2) * 60
+        need_min = min(need_min, r.max_preheat_min)
+        if minutes_until(r.now, r.day_start) <= need_min:
+            return r.comfort, S_PREHEAT
+    return r.night, S_NIGHT
+
+
+def _heat_or_idle(r: RoomInput, target: float) -> str:
+    if r.current is None:
+        return S_NO_SENSOR
+    return S_HEAT if r.current < target - 0.2 else S_IDLE
+
+
+# ---------------------------------------------------------------- Thermostat
+
+
+@dataclass
+class TrvOffset:
+    """Geglätteter Versatz TRV-Fühler minus Raumfühler."""
+
+    value: float = 0.0
+    initialized: bool = False
+
+    def update(self, trv_temp: float | None, room_temp: float | None, alpha: float = 0.1) -> float:
+        if trv_temp is None or room_temp is None:
+            return self.value
+        diff = max(-6.0, min(6.0, trv_temp - room_temp))
+        if not self.initialized:
+            self.value, self.initialized = diff, True
+        else:
+            self.value += alpha * (diff - self.value)
+        return self.value
+
+
+def trv_setpoint(target: float, offset: float, lo: float = 5.0, hi: float = 30.0, step: float = 0.5) -> float:
+    """Sollwert für das TRV, damit der Raumfühler das Ziel erreicht."""
+    if target <= 5.0:
+        return lo
+    raw = target + offset
+    return max(lo, min(hi, round(raw / step) * step))
+
+
+# ---------------------------------------------------------------- Wolf
+
+
+def wolf_delta(demands: list[float], max_delta: int) -> int:
+    """Sollwertkorrektur-Delta aus dem Wärmebedarf der Räume.
+
+    demands = Ziel minus Ist je Raum (nur Räume, die heizen dürfen).
+    """
+    if not demands:
+        return -max_delta
+    worst = max(demands)
+    if worst >= 1.5:
+        d = 2
+    elif worst >= 0.7:
+        d = 1
+    elif worst >= 0.0:
+        d = 0
+    elif worst >= -1.0:
+        d = -1
+    else:
+        d = -2
+    return max(-max_delta, min(max_delta, d))
+
+
+# ---------------------------------------------------------------- PV
+
+
+@dataclass
+class PvSwitch:
+    """Hysterese mit Haltezeit für PV-Überschuss-Heizen.
+
+    Start: Einspeisung >= start_w. Läuft die Klimaanlage, frisst sie den
+    Überschuss selbst – deshalb Stopp erst bei Netzbezug > stop_w.
+    """
+
+    start_w: float
+    stop_w: float
+    hold: timedelta
+    active: bool = False
+    _since: datetime | None = None
+
+    def update(self, surplus_w: float | None, allowed: bool, now: datetime) -> bool:
+        if surplus_w is None or not allowed:
+            self.active, self._since = False, None
+            return self.active
+        if self.active:
+            want = surplus_w >= -self.stop_w
+        else:
+            want = surplus_w >= self.start_w
+        if want == self.active:
+            self._since = None
+            return self.active
+        if self._since is None:
+            self._since = now
+        if now - self._since >= self.hold:
+            self.active, self._since = want, None
+        return self.active

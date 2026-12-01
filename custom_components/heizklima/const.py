@@ -1,0 +1,71 @@
+"""Konstanten für Heizklima."""
+
+DOMAIN = "heizklima"
+PLATFORMS = ["climate", "sensor", "binary_sensor", "switch"]
+
+CONF_ENTRY_TYPE = "entry_type"
+TYPE_HOME = "home"
+TYPE_ROOM = "room"
+
+# --- Zuhause (Hub) ---
+CONF_PERSONS = "persons"
+CONF_AWAY_DELAY = "away_delay"            # min bis "weg" gilt
+CONF_AWAY_LONG_HOURS = "away_long_hours"  # h bis "lange weg"
+CONF_OUTDOOR_TEMP = "outdoor_temp"
+CONF_OUTDOOR_HUMIDITY = "outdoor_humidity"
+CONF_WEATHER = "weather"
+CONF_GRID_POWER = "grid_power"            # W, + = Bezug, - = Einspeisung
+CONF_PV_START_W = "pv_start_w"
+CONF_PV_STOP_W = "pv_stop_w"
+CONF_PV_MIN_OUTDOOR = "pv_min_outdoor"
+CONF_WOLF_CORRECTION = "wolf_correction"  # number-Entität Sollwertkorrektur
+CONF_WOLF_BASE = "wolf_base"
+CONF_WOLF_MAX_DELTA = "wolf_max_delta"
+
+# --- Raum ---
+CONF_NAME = "name"
+CONF_TEMP_SENSOR = "temp_sensor"
+CONF_HUMIDITY_SENSOR = "humidity_sensor"
+CONF_TRVS = "trvs"
+CONF_WINDOWS = "windows"
+CONF_WINDOW_DELAY = "window_delay"        # s
+CONF_PRESENCE = "presence"
+CONF_EXTERNAL_HEAT = "external_heat"      # z. B. Ofen an
+CONF_PV_HEATER = "pv_heater"              # Klimaanlage für PV-Heizen
+CONF_COMFORT = "comfort"
+CONF_NIGHT = "night"
+CONF_ECO = "eco"                          # kurz weg
+CONF_AWAY_LONG = "away_long"              # lange weg
+CONF_DAY_START = "day_start"
+CONF_DAY_END = "day_end"
+CONF_PREHEAT = "preheat"
+CONF_HUMIDITY_LIMIT = "humidity_limit"
+CONF_ROOM_EMPTY_MIN = "room_empty_min"    # 0 = aus
+
+DEFAULTS = {
+    CONF_AWAY_DELAY: 15,
+    CONF_AWAY_LONG_HOURS: 24,
+    CONF_PV_START_W: 1200,
+    CONF_PV_STOP_W: 400,
+    CONF_PV_MIN_OUTDOOR: -5.0,
+    CONF_WOLF_BASE: 2,
+    CONF_WOLF_MAX_DELTA: 2,
+    CONF_WINDOW_DELAY: 60,
+    CONF_COMFORT: 21.0,
+    CONF_NIGHT: 19.0,
+    CONF_ECO: 19.0,
+    CONF_AWAY_LONG: 17.0,
+    CONF_DAY_START: "06:00:00",
+    CONF_DAY_END: "22:00:00",
+    CONF_PREHEAT: True,
+    CONF_HUMIDITY_LIMIT: 65,
+    CONF_ROOM_EMPTY_MIN: 0,
+}
+
+FROST_TEMP = 5.0
+TRV_MIN_RESEND = 600       # s zwischen zwei TRV-Befehlen ohne Statuswechsel
+WOLF_MIN_INTERVAL = 1800   # s zwischen Wolf-Änderungen
+PV_HOLD = 600              # s Bedingung muss stabil sein
+
+SIGNAL_HOME_UPDATE = "heizklima_home_update"
+SIGNAL_ROOM_UPDATE = "heizklima_room_update_{}"

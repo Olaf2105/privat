@@ -1,0 +1,22 @@
+# Heizklima
+
+Schlanke Heizungssteuerung für Home Assistant – ein Zuhause-Eintrag plus ein Eintrag je Raum.
+
+## Funktionen
+- Raumregelung über externen Raumfühler: TRV-Sollwert wird um den geglätteten Versatz (TRV-Fühler − Raumfühler) korrigiert
+- Tag/Nacht-Zeiten, Vorheizen mit gelernter Aufheizrate
+- Anwesenheit über Personen, entprellt („weg“ erst nach X Minuten, „lange weg“ nach Y Stunden)
+- Fenster mit Verzögerung, Fremdwärme (Ofen) pausiert den Raum
+- Taupunkt, absolute Feuchte, Feuchte an der Wand, Schimmelrisiko, Lüftungsempfehlung
+- PV-Überschuss → Klimaanlage heizt statt Gas (Hysterese + 10 min Haltezeit)
+- Wolf-Sollwertkorrektur nach Wärmebedarf der Räume (max. alle 30 min)
+
+## Sicherheit
+- **Schattenmodus** je Raum (Standard: an): rechnet und zeigt an, schreibt nichts.
+- **Wolf & PV schreiben** (Standard: aus): erst dann werden Wolf und Klimaanlage geschaltet. Beim Ausschalten wird die Wolf-Korrektur auf den Basiswert zurückgesetzt.
+
+## Status-Werte
+heizen · warm · nacht · vorheizen · abwesend · fenster_offen · ofen · manuell · raum_leer · aus · sensor_fehlt
+
+## Installation
+HACS → Benutzerdefinierte Repositories → dieses Repo (Integration) → installieren → neu starten → Integration „Heizklima“ hinzufügen (erst Zuhause, dann Räume).

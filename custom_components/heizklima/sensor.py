@@ -1,0 +1,91 @@
+"""Sensoren."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.const import PERCENTAGE, UnitOfPower, UnitOfTemperature, UnitOfTime
+
+from . import logic
+from .const import CONF_ENTRY_TYPE, TYPE_HOME
+from .entity import HeizklimaEntity
+
+ROOM_STATUS = [logic.S_HEAT, logic.S_IDLE, logic.S_WINDOW, logic.S_STOVE, logic.S_AWAY,
+               logic.S_NIGHT, logic.S_PREHEAT, logic.S_MANUAL, logic.S_OFF, logic.S_EMPTY,
+               logic.S_NO_SENSOR]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Desc(SensorEntityDescription):
+    value: Callable[[Any], Any]
+    attrs: Callable[[Any], dict] | None = None
+
+
+ROOM = [
+    Desc(key="status", device_class=SensorDeviceClass.ENUM, options=ROOM_STATUS,
+         value=lambda c: c.status,
+         attrs=lambda c: {"ziel": c.target, "schattenmodus": c.shadow, "trv_soll": c.planned}),
+    Desc(key="waermebedarf", native_unit_of_measurement=UnitOfTemperature.KELVIN,
+         state_class=SensorStateClass.MEASUREMENT, suggested_display_precision=1,
+         value=lambda c: c.demand),
+    Desc(key="taupunkt", device_class=SensorDeviceClass.TEMPERATURE,
+         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+         state_class=SensorStateClass.MEASUREMENT, value=lambda c: c.dew_point),
+    Desc(key="absolute_feuchte", device_class=SensorDeviceClass.ABSOLUTE_HUMIDITY,
+         native_unit_of_measurement="g/m³", state_class=SensorStateClass.MEASUREMENT,
+         value=lambda c: c.abs_humidity),
+    Desc(key="wandfeuchte", native_unit_of_measurement=PERCENTAGE,
+         state_class=SensorStateClass.MEASUREMENT, value=lambda c: c.mold_rh_wall),
+    Desc(key="lueftung", device_class=SensorDeviceClass.ENUM,
+         options=[logic.VENT_OK, logic.VENT_AIR, logic.VENT_NO_USE],
+         value=lambda c: c.vent, attrs=lambda c: {"minuten": c.vent_minutes}),
+]
+
+HOME = [
+    Desc(key="anwesenheit", device_class=SensorDeviceClass.ENUM,
+         options=[logic.HOME, logic.AWAY, logic.AWAY_LONG],
+         value=lambda h: h.presence.state, attrs=lambda h: {"zuhause": h.persons_home}),
+    Desc(key="pv_ueberschuss", device_class=SensorDeviceClass.POWER,
+         native_unit_of_measurement=UnitOfPower.WATT, state_class=SensorStateClass.MEASUREMENT,
+         value=lambda h: h.surplus_w),
+    Desc(key="wolf_korrektur_soll", state_class=SensorStateClass.MEASUREMENT,
+         value=lambda h: h.wolf_target,
+         attrs=lambda h: {"aktuell": h.wolf_current, "grund": h.wolf_reason,
+                          "schreiben": h.write_enabled}),
+    Desc(key="waermebedarf_max", native_unit_of_measurement=UnitOfTemperature.KELVIN,
+         state_class=SensorStateClass.MEASUREMENT, value=lambda h: h.demand,
+         attrs=lambda h: {r.name: r.demand for r in h.rooms.values()}),
+    Desc(key="aussentemperatur", device_class=SensorDeviceClass.TEMPERATURE,
+         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+         state_class=SensorStateClass.MEASUREMENT, value=lambda h: h.outdoor_temp),
+]
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    descs = HOME if entry.data.get(CONF_ENTRY_TYPE) == TYPE_HOME else ROOM
+    async_add_entities(HkSensor(entry, d) for d in descs)
+
+
+class HkSensor(HeizklimaEntity, SensorEntity):
+    entity_description: Desc
+
+    def __init__(self, entry, desc: Desc):
+        super().__init__(entry, desc.key)
+        self.entity_description = desc
+
+    @property
+    def native_value(self):
+        return self.entity_description.value(self.ctrl)
+
+    @property
+    def extra_state_attributes(self):
+        if self.entity_description.attrs:
+            return self.entity_description.attrs(self.ctrl)
+        return None

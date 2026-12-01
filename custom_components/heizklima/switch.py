@@ -1,0 +1,73 @@
+"""Schalter: Schattenmodus je Raum, Schreiben für Wolf & PV."""
+from __future__ import annotations
+
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import EntityCategory
+from homeassistant.helpers.restore_state import RestoreEntity
+
+from .const import CONF_ENTRY_TYPE, TYPE_HOME
+from .entity import HeizklimaEntity
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    if entry.data.get(CONF_ENTRY_TYPE) == TYPE_HOME:
+        async_add_entities([WriteSwitch(entry)])
+    else:
+        async_add_entities([ShadowSwitch(entry)])
+
+
+class ShadowSwitch(HeizklimaEntity, SwitchEntity, RestoreEntity):
+    """An = nur rechnen und anzeigen, nichts an Thermostate senden."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:ghost-outline"
+
+    def __init__(self, entry):
+        super().__init__(entry, "schattenmodus")
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        # Standard: Schattenmodus AN (sicher neben Raumklima)
+        self.ctrl.shadow = last is None or last.state != "off"
+
+    @property
+    def is_on(self):
+        return self.ctrl.shadow
+
+    async def async_turn_on(self, **kwargs):
+        await self.ctrl.async_set_shadow(True)
+
+    async def async_turn_off(self, **kwargs):
+        await self.ctrl.async_set_shadow(False)
+
+
+class WriteSwitch(HeizklimaEntity, SwitchEntity, RestoreEntity):
+    """An = Wolf-Korrektur und PV-Klimaanlage wirklich schalten."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:pencil-lock"
+
+    def __init__(self, entry):
+        super().__init__(entry, "schreiben")
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        self.ctrl.write_enabled = last is not None and last.state == "on"
+
+    @property
+    def is_on(self):
+        return self.ctrl.write_enabled
+
+    async def async_turn_on(self, **kwargs):
+        self.ctrl.write_enabled = True
+        await self.ctrl._evaluate()
+
+    async def async_turn_off(self, **kwargs):
+        self.ctrl.write_enabled = False
+        await self.ctrl.async_restore_wolf_base()
+        for room in self.ctrl.rooms.values():
+            if room.pv_heating and not room.shadow:
+                await room._pv_heater(False)
+        await self.ctrl._evaluate()
