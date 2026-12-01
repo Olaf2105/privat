@@ -39,6 +39,7 @@ CONF_COMFORT = "comfort"
 CONF_NIGHT = "night"
 CONF_ECO = "eco"                          # kurz weg
 CONF_AWAY_LONG = "away_long"              # lange weg
+CONF_SCHEDULE = "schedule"              # optional: schedule-Helfer
 CONF_DAY_START = "day_start"
 CONF_DAY_END = "day_end"
 CONF_PREHEAT = "preheat"

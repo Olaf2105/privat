@@ -4,7 +4,7 @@ Schlanke Heizungssteuerung für Home Assistant – ein Zuhause-Eintrag plus ein 
 
 ## Funktionen
 - Raumregelung über externen Raumfühler: TRV-Sollwert wird um den geglätteten Versatz (TRV-Fühler − Raumfühler) korrigiert
-- Tag/Nacht-Zeiten, Vorheizen mit gelernter Aufheizrate
+- Zeitplan je Raum über einen HA-Zeitplan-Helfer (Wochentage, mehrere Blöcke, optional Temperatur je Block) – sonst einfache Tag/Nacht-Zeiten; Vorheizen mit gelernter Aufheizrate
 - Anwesenheit über Personen, entprellt („weg“ erst nach X Minuten, „lange weg“ nach Y Stunden)
 - Fenster mit Verzögerung, Fremdwärme (Ofen) pausiert den Raum
 - Taupunkt, absolute Feuchte, Feuchte an der Wand, Schimmelrisiko, Lüftungsempfehlung

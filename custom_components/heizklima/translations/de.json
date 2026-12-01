@@ -44,7 +44,8 @@
      "day_start": "Tag beginnt",
      "day_end": "Tag endet",
      "preheat": "Vorheizen (gelernt)",
-     "humidity_limit": "Feuchtegrenze Lüften"
+     "humidity_limit": "Feuchtegrenze Lüften",
+     "schedule": "Zeitplan (optional, ersetzt Tag/Nacht-Zeiten)"
     }
    }
   },
@@ -90,7 +91,8 @@
      "humidity_limit": "Feuchtegrenze Lüften",
      "battery_soc": "Speicher-Ladestand",
      "battery_start": "PV-Heizen erst ab Speicher",
-     "battery_stop": "PV-Heizen aus unter Speicher"
+     "battery_stop": "PV-Heizen aus unter Speicher",
+     "schedule": "Zeitplan (optional, ersetzt Tag/Nacht-Zeiten)"
     }
    }
   }

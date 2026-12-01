@@ -238,7 +238,8 @@ class RoomController(Base):
         self.vent_minutes = 0
         self.pv_candidate = False
         self.pv_heating = False
-        self.pv_allowed = True  # Schalter „Klima zuschalten erlaubt“
+        self.pv_allowed = True
+        self.schedule_active: bool | None = None  # Schalter „Klima zuschalten erlaubt“
 
     @property
     def home(self) -> HomeController | None:
@@ -254,7 +255,7 @@ class RoomController(Base):
             *(_opt(e, CONF_WINDOWS) or []),
             *(_opt(e, CONF_PRESENCE) or []),
         ]
-        for k in (CONF_TEMP_SENSOR, CONF_HUMIDITY_SENSOR, CONF_EXTERNAL_HEAT):
+        for k in (CONF_TEMP_SENSOR, CONF_HUMIDITY_SENSOR, CONF_EXTERNAL_HEAT, CONF_SCHEDULE):
             if _opt(e, k):
                 watch.append(_opt(e, k))
         self._unsubs.append(async_track_state_change_event(self.hass, watch, self._on_change))
@@ -283,6 +284,11 @@ class RoomController(Base):
         nxt = min(logic.minutes_until(now, start), logic.minutes_until(now, end))
         self.manual_target = temp
         self.manual_until = now + timedelta(minutes=nxt)
+        if (sid := _opt(e, CONF_SCHEDULE)) and (sst := self.hass.states.get(sid)):
+            ev = sst.attributes.get("next_event")
+            ev = ev if isinstance(ev, datetime) else dt_util.parse_datetime(str(ev)) if ev else None
+            if ev:
+                self.manual_until = ev
         await self.async_evaluate(force=True)
 
     async def async_clear_manual(self) -> None:
@@ -348,6 +354,16 @@ class RoomController(Base):
         if self.manual_until and now >= self.manual_until:
             self.manual_target = self.manual_until = None
 
+        sched_on = sched_next = sched_temp = None
+        if (sid := _opt(e, CONF_SCHEDULE)) and (sst := self.hass.states.get(sid)) and sst.state in ("on", "off"):
+            sched_on = sst.state == "on"
+            nxt = sst.attributes.get("next_event")
+            if not sched_on and nxt is not None:
+                sched_next = nxt if isinstance(nxt, datetime) else dt_util.parse_datetime(str(nxt))
+            if sched_on:
+                sched_temp = self.num(sid, "temperature")
+        self.schedule_active = sched_on
+
         inp = logic.RoomInput(
             now=now,
             current=self.current,
@@ -365,6 +381,9 @@ class RoomController(Base):
             room_empty=room_empty,
             preheat=_opt(e, CONF_PREHEAT),
             heat_rate=self.rate.rate,
+            schedule_on=sched_on,
+            schedule_next_on=sched_next,
+            schedule_temp=sched_temp,
         )
         self.target, self.status = logic.decide(inp)
         if self.status == logic.S_NO_SENSOR:

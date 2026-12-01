@@ -159,6 +159,10 @@ class RoomInput:
     preheat: bool = True
     heat_rate: float = 1.0
     max_preheat_min: int = 120
+    # Optionaler HA-Zeitplan (schedule-Helfer): an = Komfort, aus = Nacht
+    schedule_on: bool | None = None
+    schedule_next_on: datetime | None = None
+    schedule_temp: float | None = None
 
 
 def _in_day(t: time, start: time, end: time) -> bool:
@@ -189,17 +193,27 @@ def decide(r: RoomInput) -> tuple[float, str]:
     if r.presence == AWAY:
         return r.eco, S_AWAY
 
-    day = _in_day(r.now.time(), r.day_start, r.day_end)
+    if r.schedule_on is not None:
+        day = r.schedule_on
+        comfort = r.schedule_temp if r.schedule_temp is not None else r.comfort
+        until_day = (
+            (r.schedule_next_on - r.now).total_seconds() / 60 if r.schedule_next_on else None
+        )
+    else:
+        day = _in_day(r.now.time(), r.day_start, r.day_end)
+        comfort = r.comfort
+        until_day = minutes_until(r.now, r.day_start)
+
     if day:
         if r.room_empty:
-            return max(r.eco, r.comfort - 1.0), S_EMPTY
-        return r.comfort, _heat_or_idle(r, r.comfort)
+            return max(r.eco, comfort - 1.0), S_EMPTY
+        return comfort, _heat_or_idle(r, comfort)
 
     # Nacht – rechtzeitig vorheizen?
-    if r.preheat and r.current is not None and r.comfort > r.current:
+    if r.preheat and until_day is not None and r.current is not None and r.comfort > r.current:
         need_min = (r.comfort - r.current) / max(r.heat_rate, 0.2) * 60
         need_min = min(need_min, r.max_preheat_min)
-        if minutes_until(r.now, r.day_start) <= need_min:
+        if 0 <= until_day <= need_min:
             return r.comfort, S_PREHEAT
     return r.night, S_NIGHT
 

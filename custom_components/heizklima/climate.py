@@ -81,6 +81,7 @@ class RoomClimate(HeizklimaEntity, ClimateEntity, RestoreEntity):
             "aufheizrate_k_h": c.rate.rate,
             "lern_episoden": c.rate.episodes,
             "pv_heizen": c.pv_heating,
+            "zeitplan_aktiv": c.schedule_active,
         }
 
     async def async_set_temperature(self, **kwargs):

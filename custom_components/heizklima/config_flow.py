@@ -69,6 +69,7 @@ def room_schema(cur: dict, with_name: bool) -> vol.Schema:
         _opt_key(CONF_NIGHT, cur, True): _num(10, 24, 0.5, "°C"),
         _opt_key(CONF_ECO, cur, True): _num(10, 24, 0.5, "°C"),
         _opt_key(CONF_AWAY_LONG, cur, True): _num(5, 22, 0.5, "°C"),
+        _opt_key(CONF_SCHEDULE, cur): _ent("schedule"),
         _opt_key(CONF_DAY_START, cur, True): sel.TimeSelector(),
         _opt_key(CONF_DAY_END, cur, True): sel.TimeSelector(),
         _opt_key(CONF_PREHEAT, cur, True): sel.BooleanSelector(),
