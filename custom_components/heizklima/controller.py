@@ -270,6 +270,7 @@ class RoomController(Base):
         self.schedule_active: bool | None = None
         self.boost_until: datetime | None = None
         self._started = False
+        self.sensor_fallback = False
         self._climate_id: str | None = None  # wird von der climate-Entität gesetzt  # Schalter „Klima zuschalten erlaubt“
 
     @property
@@ -363,9 +364,27 @@ class RoomController(Base):
         home = self.home
 
         trvs = _opt(e, CONF_TRVS) or []
-        self.current = self.num(_opt(e, CONF_TEMP_SENSOR))
-        if self.current is None and trvs:
-            self.current = self.num(trvs[0], "current_temperature")
+        # Raumfühler – ausgefallen, wenn unavailable oder zu lange stumm
+        room_temp = self.num(_opt(e, CONF_TEMP_SENSOR))
+        if room_temp is not None and (stale := _opt(e, CONF_SENSOR_STALE)):
+            st = self.hass.states.get(_opt(e, CONF_TEMP_SENSOR))
+            if st and (now - st.last_reported).total_seconds() > stale * 60:
+                room_temp = None
+        fallback = room_temp is None and bool(trvs)
+        if fallback:
+            # Notbetrieb: Mittelwert der Thermostat-Fühler, TRVs regeln selbst
+            vals = [v for t in trvs if (v := self.num(t, "current_temperature")) is not None]
+            self.current = round(sum(vals) / len(vals), 1) if vals else None
+        else:
+            self.current = room_temp
+        if fallback != self.sensor_fallback and self._started:
+            if fallback:
+                self.log(self.name, "sensor", "Raumfühler ausgefallen",
+                         "Notbetrieb: geregelt über die Thermostat-Fühler", self._climate_id)
+            else:
+                self.log(self.name, "sensor", "Raumfühler wieder da",
+                         "zurück zur Regelung über den Raumfühler", self._climate_id)
+        self.sensor_fallback = fallback
         self.humidity = self.num(_opt(e, CONF_HUMIDITY_SENSOR))
 
         # Fenster mit Verzögerung
@@ -477,9 +496,13 @@ class RoomController(Base):
         self.planned = {}
         for trv in trvs:
             off = self.offsets.setdefault(trv, logic.TrvOffset())
-            off.update(self.num(trv, "current_temperature"), self.current)
+            if not self.sensor_fallback:
+                off.update(self.num(trv, "current_temperature"), self.current)
             if self.status == logic.S_BOOST:
                 self.planned[trv] = 30.0  # Ventil voll auf
+            elif self.sensor_fallback:
+                # Kein Raumfühler: Ziel direkt ans TRV, es regelt mit eigenem Fühler
+                self.planned[trv] = logic.trv_setpoint(self.target, 0.0)
             else:
                 self.planned[trv] = logic.trv_setpoint(self.target, off.value)
 

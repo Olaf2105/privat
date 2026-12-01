@@ -37,7 +37,8 @@ class Desc(SensorEntityDescription):
 ROOM = [
     Desc(key="status", device_class=SensorDeviceClass.ENUM, options=ROOM_STATUS,
          value=lambda c: c.status,
-         attrs=lambda c: {"ziel": c.target, "schattenmodus": c.shadow, "trv_soll": c.planned}),
+         attrs=lambda c: {"ziel": c.target, "schattenmodus": c.shadow, "trv_soll": c.planned,
+                          "notbetrieb_trv_fuehler": c.sensor_fallback}),
     Desc(key="synchronisierung", device_class=SensorDeviceClass.ENUM,
          options=[SYNC_OK, SYNC_PENDING, SYNC_FAILED, SYNC_DRIFT, SYNC_UNAVAILABLE, SYNC_SHADOW],
          value=lambda c: c.sync_state, attrs=lambda c: {"thermostate": c.sync}),

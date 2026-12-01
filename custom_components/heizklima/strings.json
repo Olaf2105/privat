@@ -48,7 +48,8 @@
      "schedule": "Zeitplan (optional, ersetzt Tag/Nacht-Zeiten)",
      "boost_minutes": "Boost-Dauer",
      "boost_delta": "Boost über Komfort",
-     "guest_temp": "Gästetemperatur (leer/0 = kein Gästeraum)"
+     "guest_temp": "Gästetemperatur (leer/0 = kein Gästeraum)",
+     "sensor_stale": "Raumfühler gilt als ausgefallen nach (0 = nie)"
     }
    }
   },
@@ -98,7 +99,8 @@
      "schedule": "Zeitplan (optional, ersetzt Tag/Nacht-Zeiten)",
      "boost_minutes": "Boost-Dauer",
      "boost_delta": "Boost über Komfort",
-     "guest_temp": "Gästetemperatur (leer/0 = kein Gästeraum)"
+     "guest_temp": "Gästetemperatur (leer/0 = kein Gästeraum)",
+     "sensor_stale": "Raumfühler gilt als ausgefallen nach (0 = nie)"
     }
    }
   }

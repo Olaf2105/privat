@@ -29,6 +29,7 @@ CONF_WOLF_MAX_DELTA = "wolf_max_delta"
 CONF_NAME = "name"
 CONF_TEMP_SENSOR = "temp_sensor"
 CONF_HUMIDITY_SENSOR = "humidity_sensor"
+CONF_SENSOR_STALE = "sensor_stale"      # min ohne Meldung = ausgefallen
 CONF_TRVS = "trvs"
 CONF_WINDOWS = "windows"
 CONF_WINDOW_DELAY = "window_delay"        # s
@@ -60,6 +61,7 @@ DEFAULTS = {
     CONF_WOLF_BASE: 2,
     CONF_WOLF_MAX_DELTA: 2,
     CONF_WINDOW_DELAY: 60,
+    CONF_SENSOR_STALE: 90,
     CONF_COMFORT: 21.0,
     CONF_NIGHT: 19.0,
     CONF_ECO: 19.0,

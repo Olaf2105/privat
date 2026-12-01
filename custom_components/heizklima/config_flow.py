@@ -57,6 +57,7 @@ def room_schema(cur: dict, with_name: bool) -> vol.Schema:
         fields[_opt_key(CONF_NAME, cur, True)] = sel.TextSelector()
     fields.update({
         _opt_key(CONF_TEMP_SENSOR, cur, True): _ent("sensor", device_class="temperature"),
+        _opt_key(CONF_SENSOR_STALE, cur, True): _num(0, 720, 10, "min"),
         _opt_key(CONF_HUMIDITY_SENSOR, cur): _ent("sensor", device_class="humidity"),
         _opt_key(CONF_TRVS, cur, True): _ent("climate", multiple=True),
         _opt_key(CONF_WINDOWS, cur): _ent("binary_sensor", multiple=True),

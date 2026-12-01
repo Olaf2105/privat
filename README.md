@@ -8,6 +8,7 @@ Schlanke Heizungssteuerung für Home Assistant – ein Zuhause-Eintrag plus ein 
 - Anwesenheit über Personen, entprellt („weg“ erst nach X Minuten, „lange weg“ nach Y Stunden)
 - Boost je Raum: Ventile voll auf für 30 min (einstellbar), endet früher bei Komfort + 2 K
 - Gäste: Schalter „Gäste da“ – Gästeräume (Gästetemperatur gesetzt) rund um die Uhr warm, nachts 1 K weniger; Haus gilt als bewohnt
+- Notbetrieb: fällt der Raumfühler aus (unavailable oder 90 min stumm), regeln die Thermostate mit eigenem Fühler; Protokolleintrag bei Ausfall und Rückkehr
 - Fenster mit Verzögerung, Fremdwärme (Ofen) pausiert den Raum
 - Taupunkt, absolute Feuchte, Feuchte an der Wand, Schimmelrisiko, Lüftungsempfehlung
 - PV-Überschuss → Klimaanlage heizt statt Gas – nur bei vollem Speicher (Start ab 95 %, Stopp unter 85 %), Hysterese + 10 min Haltezeit
