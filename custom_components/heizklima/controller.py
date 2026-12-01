@@ -741,9 +741,11 @@ class RoomController(Base):
         delay = SYNC_VERIFY_DELAY * attempt  # 20 s, 40 s, 60 s …
         if old := self._timers.pop(trv, None):
             old()
-        self._timers[trv] = async_call_later(
-            self.hass, delay, lambda _now: self.hass.async_create_task(self._verify(trv, sp, attempt))
-        )
+        @callback
+        def _later(_now) -> None:
+            self.hass.async_create_task(self._verify(trv, sp, attempt))
+
+        self._timers[trv] = async_call_later(self.hass, delay, _later)
 
     async def async_stop(self) -> None:
         for t in self._timers.values():
