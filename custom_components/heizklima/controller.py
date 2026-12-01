@@ -246,6 +246,7 @@ class RoomController(Base):
         self.offsets: dict[str, logic.TrvOffset] = {}
         self.planned: dict[str, float] = {}
         self._sent: dict[str, tuple[float, datetime]] = {}
+        self._unavail_at: dict[str, datetime] = {}  # letzter Ausfall je TRV
         self.sync: dict[str, dict] = {}
         self._failed_notified: set[str] = set()
         self._timers: dict = {}
@@ -672,10 +673,32 @@ class RoomController(Base):
         mode_ok = st.state == "heat" or "heat" not in modes
         return cur is not None and abs(float(cur) - sp) < 0.25 and mode_ok
 
+    def _is_hand_change(self, trv: str, cur: float, info: dict, now: datetime) -> bool:
+        """Nur echte Handbedienung, keine Echos, Nachläufer oder Neuverbindungen."""
+        st = self.hass.states.get(trv)
+        # Kopf zeigt noch den zuletzt bestätigten Wert → nur neuer Sollwert fällig
+        if abs(cur - float(info["expected"])) < 0.25:
+            return False
+        # Echo eines eigenen Befehls (alter oder gerade gesendeter Wert)
+        last = self._sent.get(trv)
+        if last and (abs(cur - last[0]) < 0.25
+                     or (now - last[1]).total_seconds() < HAND_GRACE_AFTER_SEND):
+            return False
+        # Kopf war gerade weg (Z2M-Neustart, Funkaussetzer) → alte/interne Werte
+        gone = self._unavail_at.get(trv)
+        if gone and (now - gone).total_seconds() < HAND_GRACE_AFTER_RECONNECT:
+            return False
+        # Zustand (nicht nur Attribut) gerade gewechselt, z. B. unavailable → heat
+        # zwischen zwei Regelzyklen; Drehen am Kopf ändert nur das Attribut.
+        if st and (now - st.last_changed).total_seconds() < HAND_GRACE_AFTER_RECONNECT:
+            return False
+        return True
+
     async def _send_trv(self, trv: str, sp: float, now: datetime, force: bool) -> None:
         st = self.hass.states.get(trv)
         if st is None or st.state in BAD:
             self.sync[trv] = {"state": SYNC_UNAVAILABLE, "expected": sp, "attempts": 0}
+            self._unavail_at[trv] = now
             return
         info = self.sync.get(trv)
         if self._trv_matches(st, sp):
@@ -687,7 +710,8 @@ class RoomController(Base):
             return  # Prüfung läuft bereits
         cur = st.attributes.get("temperature")
         if (info and info["state"] == SYNC_OK and cur is not None and float(cur) > 5
-                and self.status not in (logic.S_WINDOW, logic.S_OFF, logic.S_BOOST)):
+                and self.status not in (logic.S_WINDOW, logic.S_OFF, logic.S_BOOST)
+                and self._is_hand_change(trv, float(cur), info, now)):
             # Bestätigter Wert wurde danach am Gerät geändert → als Wunsch übernehmen
             wish = round((float(cur) - self.offsets[trv].value) * 2) / 2
             self.log(self.name, "hand", f"Am Thermostat gedreht: {float(cur):.1f} °C",

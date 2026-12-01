@@ -86,6 +86,8 @@ SIGNAL_ROOM_UPDATE = "heizklima_room_update_{}"
 
 # Sync-Prüfung
 SYNC_VERIFY_DELAY = 20     # s, wächst je Versuch
+HAND_GRACE_AFTER_SEND = 60       # s: keine Handerkennung nach eigenem Befehl
+HAND_GRACE_AFTER_RECONNECT = 120 # s: keine Handerkennung nach TRV-Ausfall
 SYNC_MAX_RETRIES = 5
 SYNC_OK = "ok"
 SYNC_PENDING = "ausstehend"
