@@ -271,6 +271,9 @@ class RoomController(Base):
         self.schedule_active: bool | None = None
         self.boost_until: datetime | None = None
         self._started = False
+        self._start_time = dt_util.now()
+        self._fallback_since: datetime | None = None
+        self._fallback_logged = False
         self.sensor_fallback = False
         self.valve_sensors: dict[str, str | None] = {}
         self.valves: dict[str, dict] = {}
@@ -306,6 +309,10 @@ class RoomController(Base):
         self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))
         self._unsubs.append(async_dispatcher_connect(self.hass, SIGNAL_HOME_UPDATE, self._on_home))
         await self.async_evaluate()
+
+    def _settled(self, now: datetime) -> bool:
+        """Die ersten 3 Minuten nach dem Start nichts protokollieren (Werte laden noch)."""
+        return (now - self._start_time).total_seconds() >= 180
 
     def _detect_valve_sensors(self) -> None:
         """Ventilstellungs-Sensor (%) am selben Gerät wie das TRV suchen."""
@@ -470,13 +477,19 @@ class RoomController(Base):
             self.current = round(sum(vals) / len(vals), 1) if vals else None
         else:
             self.current = room_temp
-        if fallback != self.sensor_fallback and self._started:
-            if fallback:
+        # Ausfall erst nach 5 min protokollieren (Neustart/Funkaussetzer ignorieren)
+        if fallback:
+            self._fallback_since = self._fallback_since or now
+            if (not self._fallback_logged and self._settled(now)
+                    and (now - self._fallback_since).total_seconds() >= 300):
+                self._fallback_logged = True
                 self.log(self.name, "sensor", "Raumfühler ausgefallen",
                          "Notbetrieb: geregelt über die Thermostat-Fühler", self._climate_id)
-            else:
+        else:
+            if self._fallback_logged:
                 self.log(self.name, "sensor", "Raumfühler wieder da",
                          "zurück zur Regelung über den Raumfühler", self._climate_id)
+            self._fallback_since, self._fallback_logged = None, False
         self.sensor_fallback = fallback
         self.humidity = self.num(_opt(e, CONF_HUMIDITY_SENSOR))
 
@@ -549,11 +562,11 @@ class RoomController(Base):
         )
         prev = (self.target, self.status)
         self.target, self.status = logic.decide(inp)
-        if (self.target, self.status) != prev and self._started:
+        if (self.target, self.status) != prev and self._settled(now):
             grund = logic.reason(self.status, inp.presence)
             if self.status == logic.S_HEAT and sched_temp is not None:
                 grund = f"Zeitplan – {sched_temp:.1f} °C"
-            self.log(self.name, "ziel", f"Ziel {self.target:.1f} °C", grund, self._climate_id)
+            self.log(self.name, "ziel", f"Ziel {self.target:.1f} °C".replace(".", ","), grund, self._climate_id)
         self._started = True
 
         heat_ok = self.status in (logic.S_GUESTS, logic.S_BOOST, logic.S_HEAT, logic.S_IDLE, logic.S_PREHEAT, logic.S_MANUAL,
