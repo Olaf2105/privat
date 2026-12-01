@@ -275,6 +275,7 @@ class RoomController(Base):
         self._start_time = dt_util.now()
         self._fallback_since: datetime | None = None
         self._fallback_logged = False
+        self._window_logged = False
         self.sensor_fallback = False
         self.valve_sensors: dict[str, str | None] = {}
         self.valves: dict[str, dict] = {}
@@ -443,6 +444,10 @@ class RoomController(Base):
 
     async def async_set_boost(self, on: bool) -> None:
         minutes = self.boost_minutes or _opt(self.entry, CONF_BOOST_MINUTES)
+        if on:
+            self.log(self.name, "boost", f"Boost gestartet ({minutes} min)", "Ventile voll auf", self._climate_id)
+        elif self.boost_until:
+            self.log(self.name, "boost", "Boost beendet", "von Hand ausgeschaltet", self._climate_id)
         self.boost_until = dt_util.now() + timedelta(minutes=minutes) if on else None
         await self.async_evaluate(force=True)
 
@@ -518,6 +523,12 @@ class RoomController(Base):
             self.window_open = (now - self._window_since).total_seconds() >= _opt(e, CONF_WINDOW_DELAY)
         else:
             self._window_since, self.window_open = None, False
+        if self.window_open != self._window_logged and self._settled(now):
+            if self.window_open:
+                self.log(self.name, "fenster", "Fenster auf", "Heizung pausiert", self._climate_id)
+            else:
+                self.log(self.name, "fenster", "Fenster zu", "Heizung läuft weiter", self._climate_id)
+        self._window_logged = self.window_open
 
         # Raum leer (optional)
         empty_min = _opt(e, CONF_ROOM_EMPTY_MIN) or 0
@@ -536,7 +547,9 @@ class RoomController(Base):
             or (self.current is not None
                 and self.current >= _opt(e, CONF_COMFORT) + _opt(e, CONF_BOOST_DELTA))
         ):
+            why = "Zeit abgelaufen" if now >= self.boost_until else "Zieltemperatur erreicht"
             self.boost_until = None
+            self.log(self.name, "boost", "Boost beendet", why, self._climate_id)
 
         if self.manual_until and now >= self.manual_until:
             self.manual_target = self.manual_until = None
