@@ -270,6 +270,7 @@ class RoomController(Base):
         self.pv_allowed = True
         self.schedule_active: bool | None = None
         self.boost_until: datetime | None = None
+        self.boost_minutes: int | None = None  # Auswahl „Boost-Dauer“
         self._started = False
         self._start_time = dt_util.now()
         self._fallback_since: datetime | None = None
@@ -441,9 +442,17 @@ class RoomController(Base):
         await self.async_evaluate(force=True)
 
     async def async_set_boost(self, on: bool) -> None:
-        minutes = _opt(self.entry, CONF_BOOST_MINUTES)
+        minutes = self.boost_minutes or _opt(self.entry, CONF_BOOST_MINUTES)
         self.boost_until = dt_util.now() + timedelta(minutes=minutes) if on else None
         await self.async_evaluate(force=True)
+
+    async def async_set_boost_minutes(self, minutes: int) -> None:
+        self.boost_minutes = minutes
+        if self.boost_until:  # laufenden Boost neu ab jetzt
+            self.boost_until = dt_util.now() + timedelta(minutes=minutes)
+            await self.async_evaluate(force=True)
+        else:
+            async_dispatcher_send(self.hass, SIGNAL_ROOM_UPDATE.format(self.entry.entry_id))
 
     async def async_set_pv_allowed(self, allowed: bool) -> None:
         self.pv_allowed = allowed

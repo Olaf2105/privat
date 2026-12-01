@@ -1,7 +1,8 @@
 """Konstanten für Heizklima."""
 
 DOMAIN = "heizklima"
-PLATFORMS = ["climate", "sensor", "binary_sensor", "switch"]
+PLATFORMS = ["climate", "sensor", "binary_sensor", "switch", "select"]
+BOOST_OPTIONS = ["15", "30", "45", "60", "90", "120"]
 
 CONF_ENTRY_TYPE = "entry_type"
 TYPE_HOME = "home"
