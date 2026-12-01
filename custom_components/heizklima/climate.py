@@ -31,7 +31,7 @@ class RoomClimate(HeizklimaEntity, ClimateEntity, RestoreEntity):
         | ClimateEntityFeature.TURN_ON
         | ClimateEntityFeature.TURN_OFF
     )
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 0.5
     _attr_min_temp = 5
     _attr_max_temp = 28
@@ -46,7 +46,7 @@ class RoomClimate(HeizklimaEntity, ClimateEntity, RestoreEntity):
             self.ctrl.hvac_off = True
 
     @property
-    def current_temperature(self):
+    def native_current_temperature(self):
         return self.ctrl.current
 
     @property
@@ -54,7 +54,7 @@ class RoomClimate(HeizklimaEntity, ClimateEntity, RestoreEntity):
         return self.ctrl.humidity
 
     @property
-    def target_temperature(self):
+    def native_target_temperature(self):
         return self.ctrl.target
 
     @property
