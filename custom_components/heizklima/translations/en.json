@@ -45,7 +45,9 @@
      "day_end": "Tag endet",
      "preheat": "Vorheizen (gelernt)",
      "humidity_limit": "Feuchtegrenze Lüften",
-     "schedule": "Zeitplan (optional, ersetzt Tag/Nacht-Zeiten)"
+     "schedule": "Zeitplan (optional, ersetzt Tag/Nacht-Zeiten)",
+     "boost_minutes": "Boost-Dauer",
+     "boost_delta": "Boost über Komfort"
     }
    }
   },
@@ -92,7 +94,9 @@
      "battery_soc": "Speicher-Ladestand",
      "battery_start": "PV-Heizen erst ab Speicher",
      "battery_stop": "PV-Heizen aus unter Speicher",
-     "schedule": "Zeitplan (optional, ersetzt Tag/Nacht-Zeiten)"
+     "schedule": "Zeitplan (optional, ersetzt Tag/Nacht-Zeiten)",
+     "boost_minutes": "Boost-Dauer",
+     "boost_delta": "Boost über Komfort"
     }
    }
   }
@@ -112,7 +116,8 @@
      "manuell": "Manuell",
      "aus": "Aus",
      "raum_leer": "Raum leer",
-     "sensor_fehlt": "Sensor fehlt"
+     "sensor_fehlt": "Sensor fehlt",
+     "boost": "Boost"
     }
    },
    "waermebedarf": {
@@ -187,6 +192,9 @@
    },
    "pv_klima_erlaubt": {
     "name": "Klima per PV zuschalten"
+   },
+   "boost": {
+    "name": "Boost"
    }
   }
  }

@@ -138,6 +138,7 @@ S_MANUAL = "manuell"
 S_OFF = "aus"
 S_EMPTY = "raum_leer"
 S_NO_SENSOR = "sensor_fehlt"
+S_BOOST = "boost"
 
 
 @dataclass
@@ -163,6 +164,8 @@ class RoomInput:
     schedule_on: bool | None = None
     schedule_next_on: datetime | None = None
     schedule_temp: float | None = None
+    boost: bool = False
+    boost_delta: float = 2.0
 
 
 def _in_day(t: time, start: time, end: time) -> bool:
@@ -184,6 +187,9 @@ def decide(r: RoomInput) -> tuple[float, str]:
         return 5.0, S_OFF
     if r.window_open:
         return 5.0, S_WINDOW
+    if r.boost:
+        # Boost schlägt Ofen/Abwesenheit/Nacht, aber nicht Fenster/Aus
+        return r.comfort + r.boost_delta, S_BOOST
     if r.external_heat:
         return r.eco, S_STOVE
     if r.manual_target is not None:

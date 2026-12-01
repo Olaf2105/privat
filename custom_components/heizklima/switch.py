@@ -13,7 +13,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     if entry.data.get(CONF_ENTRY_TYPE) == TYPE_HOME:
         async_add_entities([WriteSwitch(entry)])
     else:
-        entities = [ShadowSwitch(entry)]
+        entities = [ShadowSwitch(entry), BoostSwitch(entry)]
         if entry.options.get(CONF_PV_HEATER, entry.data.get(CONF_PV_HEATER)):
             entities.append(PvAllowedSwitch(entry))
         async_add_entities(entities)
@@ -98,3 +98,27 @@ class PvAllowedSwitch(HeizklimaEntity, SwitchEntity, RestoreEntity):
 
     async def async_turn_off(self, **kwargs):
         await self.ctrl.async_set_pv_allowed(False)
+
+
+class BoostSwitch(HeizklimaEntity, SwitchEntity):
+    """Schnell aufheizen: Ventile voll auf für X Minuten (Komfort + Delta)."""
+
+    _attr_icon = "mdi:fire"
+
+    def __init__(self, entry):
+        super().__init__(entry, "boost")
+
+    @property
+    def is_on(self):
+        return self.ctrl.boost_until is not None
+
+    @property
+    def extra_state_attributes(self):
+        b = self.ctrl.boost_until
+        return {"bis": b.isoformat() if b else None}
+
+    async def async_turn_on(self, **kwargs):
+        await self.ctrl.async_set_boost(True)
+
+    async def async_turn_off(self, **kwargs):
+        await self.ctrl.async_set_boost(False)

@@ -44,6 +44,8 @@ CONF_DAY_START = "day_start"
 CONF_DAY_END = "day_end"
 CONF_PREHEAT = "preheat"
 CONF_HUMIDITY_LIMIT = "humidity_limit"
+CONF_BOOST_MINUTES = "boost_minutes"
+CONF_BOOST_DELTA = "boost_delta"
 CONF_ROOM_EMPTY_MIN = "room_empty_min"    # 0 = aus
 
 DEFAULTS = {
@@ -65,6 +67,8 @@ DEFAULTS = {
     CONF_DAY_END: "22:00:00",
     CONF_PREHEAT: True,
     CONF_HUMIDITY_LIMIT: 65,
+    CONF_BOOST_MINUTES: 30,
+    CONF_BOOST_DELTA: 2.0,
     CONF_ROOM_EMPTY_MIN: 0,
 }
 

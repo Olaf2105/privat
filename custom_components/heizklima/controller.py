@@ -239,7 +239,8 @@ class RoomController(Base):
         self.pv_candidate = False
         self.pv_heating = False
         self.pv_allowed = True
-        self.schedule_active: bool | None = None  # Schalter „Klima zuschalten erlaubt“
+        self.schedule_active: bool | None = None
+        self.boost_until: datetime | None = None  # Schalter „Klima zuschalten erlaubt“
 
     @property
     def home(self) -> HomeController | None:
@@ -299,6 +300,11 @@ class RoomController(Base):
         self.hvac_off = off
         await self.async_evaluate(force=True)
 
+    async def async_set_boost(self, on: bool) -> None:
+        minutes = _opt(self.entry, CONF_BOOST_MINUTES)
+        self.boost_until = dt_util.now() + timedelta(minutes=minutes) if on else None
+        await self.async_evaluate(force=True)
+
     async def async_set_pv_allowed(self, allowed: bool) -> None:
         self.pv_allowed = allowed
         if not allowed and self.pv_heating and not self.shadow:
@@ -351,6 +357,14 @@ class RoomController(Base):
                 self._empty_since = self._empty_since or now
                 room_empty = (now - self._empty_since) >= timedelta(minutes=empty_min)
 
+        # Boost endet nach Zeit oder wenn Ziel erreicht
+        if self.boost_until and (
+            now >= self.boost_until
+            or (self.current is not None
+                and self.current >= _opt(e, CONF_COMFORT) + _opt(e, CONF_BOOST_DELTA))
+        ):
+            self.boost_until = None
+
         if self.manual_until and now >= self.manual_until:
             self.manual_target = self.manual_until = None
 
@@ -384,12 +398,14 @@ class RoomController(Base):
             schedule_on=sched_on,
             schedule_next_on=sched_next,
             schedule_temp=sched_temp,
+            boost=self.boost_until is not None,
+            boost_delta=_opt(e, CONF_BOOST_DELTA),
         )
         self.target, self.status = logic.decide(inp)
         if self.status == logic.S_NO_SENSOR:
             _LOGGER.debug("%s: kein Temperaturwert", self.name)
 
-        heat_ok = self.status in (logic.S_HEAT, logic.S_IDLE, logic.S_PREHEAT, logic.S_MANUAL,
+        heat_ok = self.status in (logic.S_BOOST, logic.S_HEAT, logic.S_IDLE, logic.S_PREHEAT, logic.S_MANUAL,
                                   logic.S_NIGHT, logic.S_EMPTY, logic.S_AWAY)
         self.demand = round(self.target - self.current, 1) if heat_ok and self.current is not None else None
 
@@ -419,7 +435,10 @@ class RoomController(Base):
         for trv in trvs:
             off = self.offsets.setdefault(trv, logic.TrvOffset())
             off.update(self.num(trv, "current_temperature"), self.current)
-            self.planned[trv] = logic.trv_setpoint(self.target, off.value)
+            if self.status == logic.S_BOOST:
+                self.planned[trv] = 30.0  # Ventil voll auf
+            else:
+                self.planned[trv] = logic.trv_setpoint(self.target, off.value)
 
         status_changed = self.status != self._last_status
         self._last_status = self.status
@@ -429,7 +448,7 @@ class RoomController(Base):
 
         # PV-Heizen
         self.pv_candidate = self.pv_allowed and bool(_opt(e, CONF_PV_HEATER)) and self.status in (
-            logic.S_HEAT, logic.S_PREHEAT, logic.S_MANUAL
+            logic.S_HEAT, logic.S_PREHEAT, logic.S_MANUAL, logic.S_BOOST
         )
         want_pv = bool(home and home.pv_active and self.pv_candidate)
         if not self.shadow and home and home.write_enabled and want_pv != self.pv_heating:

@@ -14,7 +14,7 @@ from . import logic
 from .const import CONF_ENTRY_TYPE, TYPE_HOME
 from .entity import HeizklimaEntity
 
-HEATING = (logic.S_HEAT, logic.S_PREHEAT)
+HEATING = (logic.S_HEAT, logic.S_PREHEAT, logic.S_BOOST)
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -82,6 +82,7 @@ class RoomClimate(HeizklimaEntity, ClimateEntity, RestoreEntity):
             "lern_episoden": c.rate.episodes,
             "pv_heizen": c.pv_heating,
             "zeitplan_aktiv": c.schedule_active,
+            "boost_bis": c.boost_until.isoformat() if c.boost_until else None,
         }
 
     async def async_set_temperature(self, **kwargs):
