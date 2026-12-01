@@ -18,6 +18,9 @@ CONF_GRID_POWER = "grid_power"            # W, + = Bezug, - = Einspeisung
 CONF_PV_START_W = "pv_start_w"
 CONF_PV_STOP_W = "pv_stop_w"
 CONF_PV_MIN_OUTDOOR = "pv_min_outdoor"
+CONF_BATTERY_SOC = "battery_soc"        # Speicher-Ladestand %
+CONF_BATTERY_START = "battery_start"    # PV-Heizen erst ab SoC
+CONF_BATTERY_STOP = "battery_stop"      # PV-Heizen aus unter SoC
 CONF_WOLF_CORRECTION = "wolf_correction"  # number-Entität Sollwertkorrektur
 CONF_WOLF_BASE = "wolf_base"
 CONF_WOLF_MAX_DELTA = "wolf_max_delta"
@@ -48,6 +51,8 @@ DEFAULTS = {
     CONF_PV_START_W: 1200,
     CONF_PV_STOP_W: 400,
     CONF_PV_MIN_OUTDOOR: -5.0,
+    CONF_BATTERY_START: 95,
+    CONF_BATTERY_STOP: 85,
     CONF_WOLF_BASE: 2,
     CONF_WOLF_MAX_DELTA: 2,
     CONF_WINDOW_DELAY: 60,

@@ -97,6 +97,8 @@ class HomeController(Base):
         self.outdoor_humidity: float | None = None
         self.surplus_w: float | None = None
         self.pv_active = False
+        self.battery_soc: float | None = None
+        self.battery_ok = True
         self.wolf_target: int | None = None
         self.wolf_current: float | None = None
         self.wolf_reason = ""
@@ -106,7 +108,7 @@ class HomeController(Base):
 
     async def async_start(self) -> None:
         watch = [*(_opt(self.entry, CONF_PERSONS) or [])]
-        for k in (CONF_GRID_POWER, CONF_OUTDOOR_TEMP, CONF_OUTDOOR_HUMIDITY, CONF_WEATHER):
+        for k in (CONF_BATTERY_SOC, CONF_GRID_POWER, CONF_OUTDOOR_TEMP, CONF_OUTDOOR_HUMIDITY, CONF_WEATHER):
             if _opt(self.entry, k):
                 watch.append(_opt(self.entry, k))
         if watch:
@@ -140,8 +142,18 @@ class HomeController(Base):
 
         grid = self.num(_opt(e, CONF_GRID_POWER))
         self.surplus_w = -grid if grid is not None else None
+        # Speicher muss voll sein: Start ab battery_start, Stopp unter battery_stop.
+        # Wichtig, weil die Klima sonst aus dem Akku statt aus dem Netz zieht
+        # und die Netzleistung das nicht zeigt.
+        self.battery_soc = self.num(_opt(e, CONF_BATTERY_SOC))
+        if _opt(e, CONF_BATTERY_SOC):
+            limit = _opt(e, CONF_BATTERY_STOP) if self.pv_active else _opt(e, CONF_BATTERY_START)
+            self.battery_ok = self.battery_soc is not None and self.battery_soc >= limit
+        else:
+            self.battery_ok = True
         pv_allowed = (
-            self.presence.state == logic.HOME
+            self.battery_ok
+            and self.presence.state == logic.HOME
             and (self.outdoor_temp is None or self.outdoor_temp >= _opt(e, CONF_PV_MIN_OUTDOOR))
             and any(r.pv_candidate for r in self.rooms.values())
         )

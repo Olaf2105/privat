@@ -17,7 +17,10 @@
      "pv_min_outdoor": "PV-Heizen nur ab Außentemperatur",
      "wolf_correction": "Wolf Sollwertkorrektur (number)",
      "wolf_base": "Wolf Basiswert",
-     "wolf_max_delta": "Wolf max. Abweichung"
+     "wolf_max_delta": "Wolf max. Abweichung",
+     "battery_soc": "Speicher-Ladestand",
+     "battery_start": "PV-Heizen erst ab Speicher",
+     "battery_stop": "PV-Heizen aus unter Speicher"
     }
    },
    "room": {
@@ -84,7 +87,10 @@
      "day_start": "Tag beginnt",
      "day_end": "Tag endet",
      "preheat": "Vorheizen (gelernt)",
-     "humidity_limit": "Feuchtegrenze Lüften"
+     "humidity_limit": "Feuchtegrenze Lüften",
+     "battery_soc": "Speicher-Ladestand",
+     "battery_start": "PV-Heizen erst ab Speicher",
+     "battery_stop": "PV-Heizen aus unter Speicher"
     }
    }
   }
