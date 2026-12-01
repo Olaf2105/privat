@@ -29,6 +29,21 @@ _LOGGER = logging.getLogger(__name__)
 BAD = (None, STATE_UNAVAILABLE, STATE_UNKNOWN, "")
 
 
+def _trv_on_mode(st) -> str | None:
+    """Betriebsart, in der ein TRV dem Sollwert folgt.
+
+    Tuya-Köpfe (z. B. TRV602Z) mit Preset „on“ legen bei „heat“ das Preset
+    „on“ = Ventil dauerhaft 100 % auf. Dort regelt nur „auto“ auf den Sollwert.
+    """
+    modes = st.attributes.get("hvac_modes") or []
+    presets = st.attributes.get("preset_modes") or []
+    if "on" in presets and "auto" in modes:
+        return "auto"
+    if "heat" in modes:
+        return "heat"
+    return None
+
+
 def _opt(entry: ConfigEntry, key: str) -> Any:
     if key in entry.options:
         return entry.options[key]
@@ -669,8 +684,8 @@ class RoomController(Base):
 
     def _trv_matches(self, st, sp: float) -> bool:
         cur = st.attributes.get("temperature")
-        modes = st.attributes.get("hvac_modes") or []
-        mode_ok = st.state == "heat" or "heat" not in modes
+        on_mode = _trv_on_mode(st)
+        mode_ok = on_mode is None or st.state == on_mode
         return cur is not None and abs(float(cur) - sp) < 0.25 and mode_ok
 
     def _is_hand_change(self, trv: str, cur: float, info: dict, now: datetime) -> bool:
@@ -732,8 +747,9 @@ class RoomController(Base):
             self.sync[trv] = {"state": SYNC_UNAVAILABLE, "expected": sp, "attempts": attempt - 1}
             return
         data: dict[str, Any] = {"entity_id": trv, "temperature": sp}
-        if st.state != "heat" and "heat" in (st.attributes.get("hvac_modes") or []):
-            data["hvac_mode"] = "heat"
+        on_mode = _trv_on_mode(st)
+        if on_mode and st.state != on_mode:
+            data["hvac_mode"] = on_mode
         _LOGGER.info("%s: %s → %.1f °C (%s, Versuch %d)", self.name, trv, sp, self.status, attempt)
         self.sync[trv] = {"state": SYNC_PENDING, "expected": sp, "attempts": attempt}
         self._sent[trv] = (sp, dt_util.now())
