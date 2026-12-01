@@ -37,7 +37,7 @@ def _trv_on_mode(st) -> str | None:
     """
     modes = st.attributes.get("hvac_modes") or []
     presets = st.attributes.get("preset_modes") or []
-    if "on" in presets and "auto" in modes:
+    if "on" in presets and "comfort" in presets and "auto" in modes:
         return "auto"
     if "heat" in modes:
         return "heat"
