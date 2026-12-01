@@ -78,6 +78,8 @@ class Base:
             data["entity_id"] = entity_id
         buf = self.hass.data.setdefault(DOMAIN, {}).setdefault("log", deque(maxlen=LOG_SIZE))
         buf.appendleft(data)
+        if store := self.hass.data[DOMAIN].get("log_store"):
+            store.async_delay_save(lambda: list(buf), 10)
         self.hass.bus.async_fire(EVENT_LOG, data)
         async_dispatcher_send(self.hass, SIGNAL_HOME_UPDATE + "_log")
 

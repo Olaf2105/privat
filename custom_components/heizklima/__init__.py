@@ -4,12 +4,24 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_ENTRY_TYPE, DOMAIN, PLATFORMS, TYPE_HOME
+from collections import deque
+
+from homeassistant.helpers.storage import Store
+
+from .const import CONF_ENTRY_TYPE, DOMAIN, LOG_SIZE, PLATFORMS, TYPE_HOME
 from .controller import HomeController, RoomController
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = hass.data.setdefault(DOMAIN, {"rooms": {}})
+    if "log_store" not in data:
+        # Protokoll überlebt Neustarts
+        store = Store(hass, 1, f"{DOMAIN}.protokoll")
+        data["log_store"] = store
+        saved = await store.async_load() or []
+        buf = data.setdefault("log", deque(maxlen=LOG_SIZE))
+        if not buf:
+            buf.extend(saved[:LOG_SIZE])
     if entry.data.get(CONF_ENTRY_TYPE) == TYPE_HOME:
         ctrl = HomeController(hass, entry)
         ctrl.rooms = data["rooms"]
