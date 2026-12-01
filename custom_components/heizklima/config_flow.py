@@ -12,15 +12,17 @@ from .const import *  # noqa: F403
 
 
 def _ent(domain, multiple=False, device_class=None):
-    cfg = sel.EntitySelectorConfig(domain=domain, multiple=multiple)
+    flt = {"domain": domain}
     if device_class:
-        cfg = sel.EntitySelectorConfig(domain=domain, multiple=multiple, device_class=device_class)
-    return sel.EntitySelector(cfg)
+        flt["device_class"] = device_class
+    return sel.EntitySelector(sel.EntitySelectorConfig(filter=[flt], multiple=multiple))
 
 
 def _num(lo, hi, step, unit=None):
-    return sel.NumberSelector(sel.NumberSelectorConfig(
-        min=lo, max=hi, step=step, unit_of_measurement=unit, mode=sel.NumberSelectorMode.BOX))
+    cfg = {"min": lo, "max": hi, "step": step, "mode": sel.NumberSelectorMode.BOX}
+    if unit:
+        cfg["unit_of_measurement"] = unit
+    return sel.NumberSelector(sel.NumberSelectorConfig(**cfg))
 
 
 def _opt_key(key, cur, required=False):
