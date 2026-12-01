@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -67,6 +68,17 @@ class Base:
     def is_on(self, entity_id: str | None) -> bool:
         st = self.hass.states.get(entity_id) if entity_id else None
         return st is not None and st.state == STATE_ON
+
+    def log(self, raum: str, art: str, titel: str, grund: str = "", entity_id: str | None = None) -> None:
+        """Protokolleintrag: HA-Logbuch (Event) + Ringpuffer für die Karte."""
+        data = {"raum": raum, "art": art, "titel": titel, "grund": grund,
+                "zeit": dt_util.now().isoformat(timespec="seconds")}
+        if entity_id:
+            data["entity_id"] = entity_id
+        buf = self.hass.data.setdefault(DOMAIN, {}).setdefault("log", deque(maxlen=LOG_SIZE))
+        buf.appendleft(data)
+        self.hass.bus.async_fire(EVENT_LOG, data)
+        async_dispatcher_send(self.hass, SIGNAL_HOME_UPDATE + "_log")
 
     async def async_stop(self) -> None:
         for u in self._unsubs:
@@ -133,7 +145,12 @@ class HomeController(Base):
             p for p in persons if (s := self.hass.states.get(p)) and s.state == STATE_HOME
         ]
         # Gäste im Haus zählen als „zuhause“
+        before = self.presence.state
         self.presence.update(bool(self.persons_home) or not persons or self.guests, now)
+        if self.presence.state != before:
+            names = ", ".join(p.split(".", 1)[1].capitalize() for p in self.persons_home) or "niemand"
+            self.log("Zuhause", "anwesenheit", f"Anwesenheit: {self.presence.state.replace('_', ' ')}",
+                     f"zuhause: {names}" + (" · Gäste da" if self.guests else ""))
 
         self.outdoor_temp = self.num(_opt(e, CONF_OUTDOOR_TEMP))
         if self.outdoor_temp is None:
@@ -159,7 +176,15 @@ class HomeController(Base):
             and (self.outdoor_temp is None or self.outdoor_temp >= _opt(e, CONF_PV_MIN_OUTDOOR))
             and any(r.pv_candidate for r in self.rooms.values())
         )
+        was = self.pv_active
         self.pv_active = self.pv.update(self.surplus_w, pv_allowed, now)
+        if self.pv_active != was:
+            soc = f", Speicher {self.battery_soc:.0f} %" if self.battery_soc is not None else ""
+            if self.pv_active:
+                self.log("Zuhause", "pv", "PV-Heizen frei", f"Einspeisung {self.surplus_w:.0f} W{soc}")
+            else:
+                why = "Speicher nicht voll" if not self.battery_ok else "zu wenig Überschuss / Bedingungen weg"
+                self.log("Zuhause", "pv", "PV-Heizen beendet", f"{why}{soc}")
 
         await self._wolf(now)
         async_dispatcher_send(self.hass, SIGNAL_HOME_UPDATE)
@@ -185,6 +210,7 @@ class HomeController(Base):
         if self._wolf_last_write and (now - self._wolf_last_write).total_seconds() < WOLF_MIN_INTERVAL:
             return
         _LOGGER.info("Wolf Sollwertkorrektur %s → %s (%s)", self.wolf_current, self.wolf_target, self.wolf_reason)
+        self.log("Zuhause", "wolf", f"Wolf Korrektur {self.wolf_current:g} → {self.wolf_target}", self.wolf_reason)
         await self.hass.services.async_call(
             "number", "set_value", {"entity_id": ent, "value": self.wolf_target}, blocking=False
         )
@@ -242,7 +268,9 @@ class RoomController(Base):
         self.pv_heating = False
         self.pv_allowed = True
         self.schedule_active: bool | None = None
-        self.boost_until: datetime | None = None  # Schalter „Klima zuschalten erlaubt“
+        self.boost_until: datetime | None = None
+        self._started = False
+        self._climate_id: str | None = None  # wird von der climate-Entität gesetzt  # Schalter „Klima zuschalten erlaubt“
 
     @property
     def home(self) -> HomeController | None:
@@ -407,9 +435,14 @@ class RoomController(Base):
             ),
             boost_delta=_opt(e, CONF_BOOST_DELTA),
         )
+        prev = (self.target, self.status)
         self.target, self.status = logic.decide(inp)
-        if self.status == logic.S_NO_SENSOR:
-            _LOGGER.debug("%s: kein Temperaturwert", self.name)
+        if (self.target, self.status) != prev and self._started:
+            grund = logic.reason(self.status, inp.presence)
+            if self.status == logic.S_HEAT and sched_temp is not None:
+                grund = f"Zeitplan – {sched_temp:.1f} °C"
+            self.log(self.name, "ziel", f"Ziel {self.target:.1f} °C", grund, self._climate_id)
+        self._started = True
 
         heat_ok = self.status in (logic.S_GUESTS, logic.S_BOOST, logic.S_HEAT, logic.S_IDLE, logic.S_PREHEAT, logic.S_MANUAL,
                                   logic.S_NIGHT, logic.S_EMPTY, logic.S_AWAY)
@@ -417,10 +450,14 @@ class RoomController(Base):
 
         # Lernen
         heating = self.current is not None and self.target - self.current > 0.3 and heat_ok
-        before = self.rate.episodes
-        self.rate.track(heating, self.current, now)
-        if self.rate.episodes != before:
+        learned = self.rate.track(heating, self.current, now)
+        if learned:
             await self._store.async_save(self.rate.as_dict())
+            rise, mins = learned
+            t_out = f" bei {home.outdoor_temp:.1f} °C draußen" if home and home.outdoor_temp is not None else ""
+            self.log(self.name, "lernen", f"Aufgeheizt: +{rise} °C in {mins} min",
+                     f"{self.rate.rate} °C pro Stunde{t_out} – gelernt aus {self.rate.episodes} Aufheizvorgängen",
+                     self._climate_id)
 
         # Feuchte / Schimmel / Lüften
         t_out = home.outdoor_temp if home else None
@@ -483,6 +520,16 @@ class RoomController(Base):
         # Abweichung: jemand hat am TRV gedreht oder Befehl kam nicht an
         if info and info["state"] == SYNC_PENDING and info["expected"] == sp:
             return  # Prüfung läuft bereits
+        cur = st.attributes.get("temperature")
+        if (info and info["state"] == SYNC_OK and cur is not None and float(cur) > 5
+                and self.status not in (logic.S_WINDOW, logic.S_OFF, logic.S_BOOST)):
+            # Bestätigter Wert wurde danach am Gerät geändert → als Wunsch übernehmen
+            wish = round((float(cur) - self.offsets[trv].value) * 2) / 2
+            self.log(self.name, "hand", f"Am Thermostat gedreht: {float(cur):.1f} °C",
+                     f"wird neue Wunschtemperatur {wish:.1f} °C", self._climate_id)
+            self.sync[trv] = {"state": SYNC_OK, "expected": float(cur), "attempts": 0}
+            self.hass.async_create_task(self.async_set_manual(wish))
+            return
         last = self._sent.get(trv)
         if not force and last and last[0] == sp and (now - last[1]).total_seconds() < TRV_MIN_RESEND:
             if info and info["state"] == SYNC_OK:
@@ -536,6 +583,8 @@ class RoomController(Base):
             _LOGGER.warning("%s: %s übernimmt %.1f °C nicht (%d Versuche)", self.name, trv, sp, attempt)
             if trv not in self._failed_notified:
                 self._failed_notified.add(trv)
+                self.log(self.name, "sync", f"Thermostat reagiert nicht: {trv}",
+                         f"{sp} °C nach {attempt} Versuchen nicht übernommen", self._climate_id)
                 persistent_notification.async_create(
                     self.hass,
                     f"{trv} hat {sp} °C nach {attempt} Versuchen nicht übernommen. "
@@ -570,3 +619,5 @@ class RoomController(Base):
             )
         self.pv_heating = on
         _LOGGER.info("%s: PV-Heizen %s", self.name, "an" if on else "aus")
+        self.log(self.name, "pv", f"Klima {'an' if on else 'aus'}",
+                 "PV-Überschuss bei vollem Speicher" if on else "PV-Heizen beendet", self._climate_id)

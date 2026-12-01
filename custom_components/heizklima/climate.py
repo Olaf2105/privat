@@ -41,6 +41,7 @@ class RoomClimate(HeizklimaEntity, ClimateEntity, RestoreEntity):
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
+        self.ctrl._climate_id = self.entity_id
         if (last := await self.async_get_last_state()) is not None and last.state == HVACMode.OFF:
             self.ctrl.hvac_off = True
 

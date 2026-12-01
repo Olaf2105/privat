@@ -24,3 +24,8 @@ heizen · warm · nacht · vorheizen · abwesend · fenster_offen · ofen · man
 
 ## Installation
 HACS → Benutzerdefinierte Repositories → dieses Repo (Integration) → installieren → neu starten → Integration „Heizklima“ hinzufügen (erst Zuhause, dann Räume).
+
+## Protokoll
+Jede Entscheidung mit Begründung („Warum“): Zielwechsel, Am-Thermostat-gedreht (wird als Wunsch übernommen), gelernte Aufheizvorgänge, Thermostat reagiert nicht, PV-Heizen, Wolf-Korrektur, Anwesenheit.
+- HA-Logbuch: Event `heizklima_ereignis`, je Raum am Thermostat sichtbar
+- Sensor „Protokoll“ (Zuhause): letzte 50 Einträge im Attribut `eintraege` für Dashboard-Karten

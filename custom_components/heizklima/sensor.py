@@ -18,6 +18,9 @@ from .const import (
     CONF_ENTRY_TYPE, SYNC_DRIFT, SYNC_FAILED, SYNC_OK, SYNC_PENDING, SYNC_SHADOW,
     SYNC_UNAVAILABLE, TYPE_HOME,
 )
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+from .const import DOMAIN, SIGNAL_HOME_UPDATE
 from .entity import HeizklimaEntity
 
 ROOM_STATUS = [logic.S_HEAT, logic.S_IDLE, logic.S_WINDOW, logic.S_STOVE, logic.S_AWAY,
@@ -77,8 +80,37 @@ HOME = [
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    descs = HOME if entry.data.get(CONF_ENTRY_TYPE) == TYPE_HOME else ROOM
-    async_add_entities(HkSensor(entry, d) for d in descs)
+    if entry.data.get(CONF_ENTRY_TYPE) == TYPE_HOME:
+        async_add_entities([*(HkSensor(entry, d) for d in HOME), LogSensor(entry)])
+    else:
+        async_add_entities(HkSensor(entry, d) for d in ROOM)
+
+
+class LogSensor(HeizklimaEntity, SensorEntity):
+    """Letzte Protokolleinträge (neueste zuerst) für Dashboard-Karten."""
+
+    _attr_icon = "mdi:text-box-search-outline"
+    _unrecorded_attributes = frozenset({"eintraege"})
+
+    def __init__(self, entry):
+        super().__init__(entry, "protokoll")
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(async_dispatcher_connect(
+            self.hass, SIGNAL_HOME_UPDATE + "_log", self.async_write_ha_state))
+
+    def _log(self):
+        return list(self.hass.data.get(DOMAIN, {}).get("log", []))
+
+    @property
+    def native_value(self):
+        log = self._log()
+        return f"{log[0]['raum']}: {log[0]['titel']}"[:250] if log else None
+
+    @property
+    def extra_state_attributes(self):
+        return {"eintraege": self._log()[:50]}
 
 
 class HkSensor(HeizklimaEntity, SensorEntity):

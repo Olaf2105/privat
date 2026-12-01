@@ -173,6 +173,9 @@
      "nicht_erreichbar": "Nicht erreichbar",
      "schattenmodus": "Schattenmodus"
     }
+   },
+   "protokoll": {
+    "name": "Protokoll"
    }
   },
   "binary_sensor": {

@@ -104,12 +104,13 @@ class HeatRate:
     episodes: int = 0
     _start: tuple[datetime, float] | None = None
 
-    def track(self, heating: bool, temp: float | None, now: datetime) -> None:
+    def track(self, heating: bool, temp: float | None, now: datetime) -> tuple[float, int] | None:
+        """Gibt (Anstieg K, Minuten) zurück, wenn eine Episode gelernt wurde."""
         if temp is None:
-            return
+            return None
         if heating and self._start is None:
             self._start = (now, temp)
-            return
+            return None
         if not heating and self._start is not None:
             t0, temp0 = self._start
             self._start = None
@@ -120,6 +121,8 @@ class HeatRate:
                 alpha = 0.3 if self.episodes < 5 else 0.15
                 self.rate = round(self.rate + alpha * (sample - self.rate), 2)
                 self.episodes += 1
+                return round(rise, 1), round(hours * 60)
+        return None
 
     def as_dict(self) -> dict:
         return {"rate": self.rate, "episodes": self.episodes}
@@ -322,3 +325,26 @@ class PvSwitch:
         if now - self._since >= self.hold:
             self.active, self._since = want, None
         return self.active
+
+
+REASONS = {
+    S_HEAT: "Zeitplan – Komfort",
+    S_IDLE: "Zeitplan – Komfort erreicht",
+    S_NIGHT: "Nachtabsenkung",
+    S_PREHEAT: "Vorheizen, damit es zum Zeitplan warm ist",
+    S_AWAY: "niemand zuhause",
+    S_WINDOW: "Fenster offen – Heizung pausiert",
+    S_STOVE: "Ofen an – Heizung pausiert",
+    S_MANUAL: "von Hand verstellt – gilt bis zum nächsten Zeitplanwechsel",
+    S_OFF: "Raum ausgeschaltet",
+    S_EMPTY: "Raum länger leer – 1 K weniger",
+    S_NO_SENSOR: "Temperatursensor liefert nichts",
+    S_BOOST: "Boost – Ventile voll auf",
+    S_GUESTS: "Gäste da – Gästetemperatur",
+}
+
+
+def reason(status: str, presence: str = HOME) -> str:
+    if status == S_AWAY and presence == AWAY_LONG:
+        return "länger niemand zuhause"
+    return REASONS.get(status, status)

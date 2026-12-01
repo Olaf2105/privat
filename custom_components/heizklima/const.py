@@ -90,3 +90,6 @@ SYNC_FAILED = "fehlgeschlagen"
 SYNC_DRIFT = "abweichung"
 SYNC_UNAVAILABLE = "nicht_erreichbar"
 SYNC_SHADOW = "schattenmodus"
+
+EVENT_LOG = "heizklima_ereignis"
+LOG_SIZE = 100
