@@ -348,3 +348,23 @@ def reason(status: str, presence: str = HOME) -> str:
     if status == S_AWAY and presence == AWAY_LONG:
         return "länger niemand zuhause"
     return REASONS.get(status, status)
+
+
+def estimate_valve(setpoint: float | None, trv_temp: float | None, action: str | None,
+                   band: float = 2.0) -> float | None:
+    """Ventilöffnung schätzen, wenn das TRV keine Stellung meldet (z. B. Sonoff TRVZB).
+
+    P-Regler-Näherung: offen proportional zur Abweichung Soll − TRV-Fühler,
+    voll offen ab `band` K. Meldet das TRV „idle/off“, ist es zu.
+    """
+    if action in ("idle", "off"):
+        return 0.0
+    if setpoint is None or trv_temp is None:
+        return None
+    diff = setpoint - trv_temp
+    if diff <= 0:
+        return 0.0 if action != "heating" else 10.0
+    pct = min(100.0, diff / band * 100.0)
+    if action == "heating":
+        pct = max(pct, 10.0)
+    return round(pct / 5) * 5

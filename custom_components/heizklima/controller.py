@@ -325,7 +325,7 @@ class RoomController(Base):
                     if cand.domain != "sensor" or cand.disabled_by:
                         continue
                     key = f"{cand.entity_id} {cand.original_name or ''}".lower()
-                    if any(x in key for x in ("voltage", "limit", "steps", "calibrat")):
+                    if any(x in key for x in ("voltage", "limit", "steps", "calibrat", "degree")):
                         continue
                     st = self.hass.states.get(cand.entity_id)
                     unit = st.attributes.get("unit_of_measurement") if st else cand.unit_of_measurement
@@ -386,11 +386,20 @@ class RoomController(Base):
         self.valves = {}
         positions = []
         for trv in _opt(self.entry, CONF_TRVS) or []:
-            pos = self.num(self.valve_sensors.get(trv))
             st = self.hass.states.get(trv)
             action = st.attributes.get("hvac_action") if st else None
             name = (st.attributes.get("friendly_name") if st else None) or trv
-            self.valves[trv] = {"name": name, "position": pos, "aktion": action}
+            estimated = False
+            if self.valve_sensors.get(trv):
+                pos = self.num(self.valve_sensors[trv])
+            else:
+                # Kein Stellungssensor (Sonoff TRVZB, ältere Tuya): schätzen
+                pos = logic.estimate_valve(
+                    self.num(trv, "temperature"), self.num(trv, "current_temperature"), action
+                )
+                estimated = pos is not None
+            self.valves[trv] = {"name": name, "position": pos, "aktion": action,
+                                "geschaetzt": estimated}
             if pos is not None:
                 positions.append(pos)
         self.valve_max = max(positions) if positions else None
