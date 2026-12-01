@@ -318,6 +318,12 @@ class RoomController(Base):
                     if cand.domain != "sensor" or cand.disabled_by:
                         continue
                     key = f"{cand.entity_id} {cand.original_name or ''}".lower()
+                    if any(x in key for x in ("voltage", "limit", "steps", "calibrat")):
+                        continue
+                    st = self.hass.states.get(cand.entity_id)
+                    unit = st.attributes.get("unit_of_measurement") if st else cand.unit_of_measurement
+                    if unit != "%":
+                        continue
                     if any(k in key for k in ("position", "valve_opening", "ventil", "pi_heating_demand")):
                         found = cand.entity_id
                         break
