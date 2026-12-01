@@ -44,6 +44,11 @@ def _trv_on_mode(st) -> str | None:
     return None
 
 
+def _tuya_forced_open(st) -> bool:
+    presets = st.attributes.get("preset_modes") or []
+    return "comfort" in presets and st.attributes.get("preset_mode") == "on"
+
+
 def _opt(entry: ConfigEntry, key: str) -> Any:
     if key in entry.options:
         return entry.options[key]
@@ -685,7 +690,7 @@ class RoomController(Base):
     def _trv_matches(self, st, sp: float) -> bool:
         cur = st.attributes.get("temperature")
         on_mode = _trv_on_mode(st)
-        mode_ok = on_mode is None or st.state == on_mode
+        mode_ok = (on_mode is None or st.state == on_mode) and not _tuya_forced_open(st)
         return cur is not None and abs(float(cur) - sp) < 0.25 and mode_ok
 
     def _is_hand_change(self, trv: str, cur: float, info: dict, now: datetime) -> bool:
@@ -750,6 +755,11 @@ class RoomController(Base):
         on_mode = _trv_on_mode(st)
         if on_mode and st.state != on_mode:
             data["hvac_mode"] = on_mode
+        if _tuya_forced_open(st):
+            # Preset „on“ = Ventil fest 100 % → zurück auf Sollwert-Regelung
+            await self.hass.services.async_call(
+                "climate", "set_preset_mode", {"entity_id": trv, "preset_mode": "comfort"}, blocking=False
+            )
         _LOGGER.info("%s: %s → %.1f °C (%s, Versuch %d)", self.name, trv, sp, self.status, attempt)
         self.sync[trv] = {"state": SYNC_PENDING, "expected": sp, "attempts": attempt}
         self._sent[trv] = (sp, dt_util.now())
