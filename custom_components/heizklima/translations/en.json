@@ -178,6 +178,9 @@
    },
    "protokoll": {
     "name": "Protokoll"
+   },
+   "ventil": {
+    "name": "Ventilstellung"
    }
   },
   "binary_sensor": {

@@ -78,6 +78,7 @@ class RoomClimate(HeizklimaEntity, ClimateEntity, RestoreEntity):
             "schattenmodus": c.shadow,
             "notbetrieb_trv_fuehler": c.sensor_fallback,
             "trv_soll": c.planned,
+            "ventile": c.valves,
             "trv_versatz": {k: round(v.value, 2) for k, v in c.offsets.items()},
             "manuell_bis": c.manual_until.isoformat() if c.manual_until else None,
             "aufheizrate_k_h": c.rate.rate,

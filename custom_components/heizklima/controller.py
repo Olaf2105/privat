@@ -17,6 +17,7 @@ from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -271,6 +272,9 @@ class RoomController(Base):
         self.boost_until: datetime | None = None
         self._started = False
         self.sensor_fallback = False
+        self.valve_sensors: dict[str, str | None] = {}
+        self.valves: dict[str, dict] = {}
+        self.valve_max: float | None = None
         self._climate_id: str | None = None  # wird von der climate-Entität gesetzt  # Schalter „Klima zuschalten erlaubt“
 
     @property
@@ -282,6 +286,7 @@ class RoomController(Base):
             self.rate.rate = data.get("rate", 1.0)
             self.rate.episodes = data.get("episodes", 0)
         e = self.entry
+        self._detect_valve_sensors()
         watch = [
             *(_opt(e, CONF_TRVS) or []),
             *(_opt(e, CONF_WINDOWS) or []),
@@ -290,10 +295,40 @@ class RoomController(Base):
         for k in (CONF_TEMP_SENSOR, CONF_HUMIDITY_SENSOR, CONF_EXTERNAL_HEAT, CONF_SCHEDULE):
             if _opt(e, k):
                 watch.append(_opt(e, k))
+        watch += [v for v in self.valve_sensors.values() if v]
         self._unsubs.append(async_track_state_change_event(self.hass, watch, self._on_change))
         self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))
         self._unsubs.append(async_dispatcher_connect(self.hass, SIGNAL_HOME_UPDATE, self._on_home))
         await self.async_evaluate()
+
+    def _detect_valve_sensors(self) -> None:
+        """Ventilstellungs-Sensor (%) am selben Gerät wie das TRV suchen."""
+        reg = er.async_get(self.hass)
+        for trv in _opt(self.entry, CONF_TRVS) or []:
+            found = None
+            ent = reg.async_get(trv)
+            if ent and ent.device_id:
+                for cand in er.async_entries_for_device(reg, ent.device_id):
+                    if cand.domain != "sensor" or cand.disabled_by:
+                        continue
+                    key = f"{cand.entity_id} {cand.original_name or ''}".lower()
+                    if any(k in key for k in ("position", "valve_opening", "ventil", "pi_heating_demand")):
+                        found = cand.entity_id
+                        break
+            self.valve_sensors[trv] = found
+
+    def _read_valves(self) -> None:
+        self.valves = {}
+        positions = []
+        for trv in _opt(self.entry, CONF_TRVS) or []:
+            pos = self.num(self.valve_sensors.get(trv))
+            st = self.hass.states.get(trv)
+            action = st.attributes.get("hvac_action") if st else None
+            name = (st.attributes.get("friendly_name") if st else None) or trv
+            self.valves[trv] = {"name": name, "position": pos, "aktion": action}
+            if pos is not None:
+                positions.append(pos)
+        self.valve_max = max(positions) if positions else None
 
     @callback
     def _on_change(self, _event: Event) -> None:
@@ -491,6 +526,8 @@ class RoomController(Base):
         else:
             self.dew_point = self.abs_humidity = self.mold_rh_wall = None
             self.mold, self.vent, self.vent_minutes = False, logic.VENT_OK, 0
+
+        self._read_valves()
 
         # Thermostate
         self.planned = {}
