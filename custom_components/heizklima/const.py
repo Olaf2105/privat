@@ -95,3 +95,5 @@ SYNC_SHADOW = "schattenmodus"
 
 EVENT_LOG = "heizklima_ereignis"
 LOG_SIZE = 100
+
+BATTERY_LOW = 20           # % ab hier „schwach“

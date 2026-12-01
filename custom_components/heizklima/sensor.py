@@ -42,6 +42,9 @@ ROOM = [
     Desc(key="synchronisierung", device_class=SensorDeviceClass.ENUM,
          options=[SYNC_OK, SYNC_PENDING, SYNC_FAILED, SYNC_DRIFT, SYNC_UNAVAILABLE, SYNC_SHADOW],
          value=lambda c: c.sync_state, attrs=lambda c: {"thermostate": c.sync}),
+    Desc(key="batterie_min", device_class=SensorDeviceClass.BATTERY,
+         native_unit_of_measurement=PERCENTAGE, state_class=SensorStateClass.MEASUREMENT,
+         value=lambda c: c.battery_min, attrs=lambda c: {"geraete": c.batteries}),
     Desc(key="ventil", native_unit_of_measurement=PERCENTAGE, icon="mdi:valve",
          state_class=SensorStateClass.MEASUREMENT, value=lambda c: c.valve_max,
          attrs=lambda c: {"ventile": c.valves}),
@@ -77,6 +80,13 @@ HOME = [
     Desc(key="waermebedarf_max", native_unit_of_measurement=UnitOfTemperature.KELVIN,
          state_class=SensorStateClass.MEASUREMENT, value=lambda h: h.demand,
          attrs=lambda h: {r.name: r.demand for r in h.rooms.values()}),
+    Desc(key="batterie_min_haus", device_class=SensorDeviceClass.BATTERY,
+         native_unit_of_measurement=PERCENTAGE, state_class=SensorStateClass.MEASUREMENT,
+         value=lambda h: min((r.battery_min for r in h.rooms.values() if r.battery_min is not None), default=None),
+         attrs=lambda h: {"schwach": {f"{r.name}: {n}": v for r in h.rooms.values()
+                                      for n, v in r.batteries.items() if v is not None and v <= 20},
+                          "alle": {f"{r.name}: {n}": v for r in h.rooms.values()
+                                   for n, v in sorted(r.batteries.items(), key=lambda x: x[1] or 999)}}),
     Desc(key="aussentemperatur", device_class=SensorDeviceClass.TEMPERATURE,
          native_unit_of_measurement=UnitOfTemperature.CELSIUS,
          state_class=SensorStateClass.MEASUREMENT, value=lambda h: h.outdoor_temp),

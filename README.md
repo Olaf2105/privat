@@ -10,6 +10,7 @@ Schlanke Heizungssteuerung für Home Assistant – ein Zuhause-Eintrag plus ein 
 - Gäste: Schalter „Gäste da“ – Gästeräume (Gästetemperatur gesetzt) rund um die Uhr warm, nachts 1 K weniger; Haus gilt als bewohnt
 - Notbetrieb: fällt der Raumfühler aus (unavailable oder 90 min stumm), regeln die Thermostate mit eigenem Fühler; Protokolleintrag bei Ausfall und Rückkehr
 - Ventilstellungen: Positions-Sensor am TRV-Gerät wird automatisch erkannt, sonst hvac_action (heizt/ruht); Sensor „Ventilstellung“ je Raum
+- Batterieüberwachung: Thermostate, Raumfühler, Fenster- und Präsenzsensoren automatisch erkannt; ab 20 % Meldung + Protokoll; Sensor je Raum und fürs ganze Haus
 - Fenster mit Verzögerung, Fremdwärme (Ofen) pausiert den Raum
 - Taupunkt, absolute Feuchte, Feuchte an der Wand, Schimmelrisiko, Lüftungsempfehlung
 - PV-Überschuss → Klimaanlage heizt statt Gas – nur bei vollem Speicher (Start ab 95 %, Stopp unter 85 %), Hysterese + 10 min Haltezeit

@@ -181,6 +181,12 @@
    },
    "ventil": {
     "name": "Ventilstellung"
+   },
+   "batterie_min": {
+    "name": "Batterie niedrigste"
+   },
+   "batterie_min_haus": {
+    "name": "Batterie niedrigste im Haus"
    }
   },
   "binary_sensor": {

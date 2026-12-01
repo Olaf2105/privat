@@ -275,6 +275,10 @@ class RoomController(Base):
         self.valve_sensors: dict[str, str | None] = {}
         self.valves: dict[str, dict] = {}
         self.valve_max: float | None = None
+        self.battery_sensors: dict[str, str] = {}   # Gerät-Entität → Batteriesensor
+        self.batteries: dict[str, float | None] = {}
+        self.battery_min: float | None = None
+        self._battery_warned: set[str] = set()
         self._climate_id: str | None = None  # wird von der climate-Entität gesetzt  # Schalter „Klima zuschalten erlaubt“
 
     @property
@@ -287,6 +291,7 @@ class RoomController(Base):
             self.rate.episodes = data.get("episodes", 0)
         e = self.entry
         self._detect_valve_sensors()
+        self._detect_batteries()
         watch = [
             *(_opt(e, CONF_TRVS) or []),
             *(_opt(e, CONF_WINDOWS) or []),
@@ -296,6 +301,7 @@ class RoomController(Base):
             if _opt(e, k):
                 watch.append(_opt(e, k))
         watch += [v for v in self.valve_sensors.values() if v]
+        watch += list(self.battery_sensors.values())
         self._unsubs.append(async_track_state_change_event(self.hass, watch, self._on_change))
         self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))
         self._unsubs.append(async_dispatcher_connect(self.hass, SIGNAL_HOME_UPDATE, self._on_home))
@@ -316,6 +322,52 @@ class RoomController(Base):
                         found = cand.entity_id
                         break
             self.valve_sensors[trv] = found
+
+    def _detect_batteries(self) -> None:
+        """Batteriesensor (%) je Gerät: Thermostate, Raumfühler, Fenster, Präsenz."""
+        reg = er.async_get(self.hass)
+        e = self.entry
+        sources = [*(_opt(e, CONF_TRVS) or []), _opt(e, CONF_TEMP_SENSOR),
+                   *(_opt(e, CONF_WINDOWS) or []), *(_opt(e, CONF_PRESENCE) or [])]
+        seen: set[str] = set()
+        for src in filter(None, sources):
+            ent = reg.async_get(src)
+            if not ent or not ent.device_id or ent.device_id in seen:
+                continue
+            seen.add(ent.device_id)
+            cands = [
+                c for c in er.async_entries_for_device(reg, ent.device_id)
+                if c.domain == "sensor" and not c.disabled_by
+                and (c.device_class or c.original_device_class) == "battery"
+            ]
+            # Original-Sensor vor Battery-Notes-Kopie (_plus) bevorzugen
+            cands.sort(key=lambda c: c.entity_id.endswith("_plus"))
+            if cands:
+                self.battery_sensors[src] = cands[0].entity_id
+
+    def _read_batteries(self) -> None:
+        self.batteries = {}
+        for src, bat in self.battery_sensors.items():
+            st = self.hass.states.get(src)
+            name = (st.attributes.get("friendly_name") if st else None) or src
+            level = self.num(bat)
+            self.batteries[name] = level
+            if level is None:
+                continue
+            if level <= BATTERY_LOW and bat not in self._battery_warned:
+                self._battery_warned.add(bat)
+                self.log(self.name, "batterie", f"Batterie schwach: {name} {level:.0f} %",
+                         "bitte bald wechseln", self._climate_id)
+                persistent_notification.async_create(
+                    self.hass, f"{name}: {level:.0f} % – bitte bald wechseln.",
+                    title=f"Heizklima {self.name}: Batterie schwach",
+                    notification_id=f"{DOMAIN}_bat_{bat}",
+                )
+            elif level > BATTERY_LOW + 10 and bat in self._battery_warned:
+                self._battery_warned.discard(bat)
+                persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_bat_{bat}")
+        vals = [v for v in self.batteries.values() if v is not None]
+        self.battery_min = min(vals) if vals else None
 
     def _read_valves(self) -> None:
         self.valves = {}
@@ -528,6 +580,7 @@ class RoomController(Base):
             self.mold, self.vent, self.vent_minutes = False, logic.VENT_OK, 0
 
         self._read_valves()
+        self._read_batteries()
 
         # Thermostate
         self.planned = {}
