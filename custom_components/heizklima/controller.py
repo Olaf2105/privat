@@ -150,6 +150,11 @@ class HomeController(Base):
         if watch:
             self._unsubs.append(async_track_state_change_event(self.hass, watch, self._on_change))
         self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))
+        # Letzte Wolf-Änderung aus dem (dauerhaften) Protokoll: Mindestabstand gilt auch über Neustarts
+        for item in self.hass.data.get(DOMAIN, {}).get("log", []):
+            if item.get("art") == "wolf":
+                self._wolf_last_write = dt_util.parse_datetime(item.get("zeit", ""))
+                break
         await self._evaluate()
 
     @callback
