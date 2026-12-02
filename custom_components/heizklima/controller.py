@@ -155,7 +155,29 @@ class HomeController(Base):
             if item.get("art") == "wolf":
                 self._wolf_last_write = dt_util.parse_datetime(item.get("zeit", ""))
                 break
+        # Anwesenheit über Neustarts retten: sonst gilt nach jedem Neustart erst
+        # wieder „zuhause“, bis die Entprellzeit erneut abgelaufen ist
+        self._presence_store = Store(self.hass, 1, f"{DOMAIN}.anwesenheit")
+        saved = await self._presence_store.async_load() or {}
+        if saved.get("state"):
+            self.presence.state = saved["state"]
+            if saved.get("left_at"):
+                self.presence._left_at = dt_util.parse_datetime(saved["left_at"])
+        else:
+            # Nichts gespeichert: ist beim Start niemand da, gilt das als schon länger so
+            persons = _opt(self.entry, CONF_PERSONS) or []
+            if persons and not self.guests and not any(
+                (s := self.hass.states.get(p)) and s.state == STATE_HOME for p in persons
+            ):
+                self.presence._left_at = dt_util.now() - self.presence.delay
         await self._evaluate()
+
+    def _save_presence(self) -> None:
+        left = self.presence._left_at
+        data = {"state": self.presence.state, "left_at": left.isoformat() if left else None}
+        if data != getattr(self, "_presence_saved", None):
+            self._presence_saved = data
+            self._presence_store.async_delay_save(lambda: data, 5)
 
     @callback
     def _on_change(self, _event: Event) -> None:
@@ -179,6 +201,8 @@ class HomeController(Base):
             names = ", ".join(p.split(".", 1)[1].capitalize() for p in self.persons_home) or "niemand"
             self.log("Zuhause", "anwesenheit", f"Anwesenheit: {self.presence.state.replace('_', ' ')}",
                      f"zuhause: {names}" + (" · Gäste da" if self.guests else ""))
+        if getattr(self, "_presence_store", None):
+            self._save_presence()
 
         self.outdoor_temp = self.num(_opt(e, CONF_OUTDOOR_TEMP))
         if self.outdoor_temp is None:
