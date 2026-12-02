@@ -701,6 +701,10 @@ class RoomController(Base):
     def _is_hand_change(self, trv: str, cur: float, info: dict, now: datetime) -> bool:
         """Nur echte Handbedienung, keine Echos, Nachläufer oder Neuverbindungen."""
         st = self.hass.states.get(trv)
+        # Tuya-Köpfe im Modus „auto“ verstellen den Sollwert selbst (internes Programm,
+        # Preset-Temperaturen) – nicht von Hand unterscheidbar → nie als Handbedienung werten
+        if st and _trv_on_mode(st) == "auto":
+            return False
         # Kopf zeigt noch den zuletzt bestätigten Wert → nur neuer Sollwert fällig
         if abs(cur - float(info["expected"])) < 0.25:
             return False
