@@ -12,8 +12,30 @@ from .const import CONF_ENTRY_TYPE, DOMAIN, LOG_SIZE, PLATFORMS, TYPE_HOME
 from .controller import HomeController, RoomController
 
 
+CARD_URL = "/heizklima_static"
+
+
+async def _register_card(hass: HomeAssistant) -> None:
+    """Wochenplan-Karte ausliefern und im Frontend laden (ohne Ressourcen-Eintrag)."""
+    from pathlib import Path
+
+    from homeassistant.components.frontend import add_extra_js_url
+    from homeassistant.components.http import StaticPathConfig
+    from homeassistant.loader import async_get_integration
+
+    base = Path(__file__).parent
+    version = (await async_get_integration(hass, DOMAIN)).version
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(CARD_URL, str(base / "www"), False)]
+    )
+    add_extra_js_url(hass, f"{CARD_URL}/heizklima-plan-card.js?v={version}")
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = hass.data.setdefault(DOMAIN, {"rooms": {}})
+    if not data.get("card"):
+        data["card"] = True
+        await _register_card(hass)
     if "log_store" not in data:
         # Protokoll überlebt Neustarts
         store = Store(hass, 1, f"{DOMAIN}.protokoll")
