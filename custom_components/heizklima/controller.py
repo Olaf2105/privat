@@ -548,6 +548,43 @@ class RoomController(Base):
         async with self._lock:
             await self._evaluate(force)
 
+    @property
+    def night_temp_value(self) -> float:
+        return _opt(self.entry, CONF_NIGHT)
+
+    def week_plan(self) -> dict | None:
+        """Wochenplan aus dem Zeitplan-Helfer für die Wochenansicht.
+
+        {"mo": [["06:00", "22:00", 21.0], ...], ...}; Temperatur aus den Block-Daten,
+        sonst Komfort. None, wenn kein Zeitplan oder nicht lesbar.
+        """
+        sid = _opt(self.entry, CONF_SCHEDULE)
+        if not sid:
+            return None
+        try:
+            from homeassistant.helpers.entity_component import DATA_INSTANCES
+            comp = self.hass.data[DATA_INSTANCES]["schedule"]
+            ent = comp.get_entity(sid)
+            cfg = getattr(ent, "_config", None) or {}
+        except Exception:  # noqa: BLE001
+            return None
+        comfort = _opt(self.entry, CONF_COMFORT)
+        days = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+        short = ("mo", "di", "mi", "do", "fr", "sa", "so")
+        out = {}
+        for d, k in zip(days, short):
+            blocks = []
+            for b in cfg.get(d) or []:
+                f, t = b.get("from"), b.get("to")
+                temp = (b.get("data") or {}).get("temperature", comfort)
+                fs = f.strftime("%H:%M") if hasattr(f, "strftime") else str(f)[:5]
+                ts = t.strftime("%H:%M") if hasattr(t, "strftime") else str(t)[:5]
+                if ts == "00:00":
+                    ts = "24:00"
+                blocks.append([fs, ts, float(temp)])
+            out[k] = blocks
+        return out
+
     def _sensor_last_seen(self, entity_id: str) -> datetime:
         """Letztes Lebenszeichen des Fühlers.
 

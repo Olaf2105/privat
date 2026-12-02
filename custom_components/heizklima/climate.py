@@ -86,6 +86,8 @@ class RoomClimate(HeizklimaEntity, ClimateEntity, RestoreEntity):
             "pv_heizen": c.pv_heating,
             "zeitplan_aktiv": c.schedule_active,
             "boost_bis": c.boost_until.isoformat() if c.boost_until else None,
+            "wochenplan": c.week_plan(),
+            "nacht_temp": c.night_temp_value,
         }
 
     async def async_set_temperature(self, **kwargs):
