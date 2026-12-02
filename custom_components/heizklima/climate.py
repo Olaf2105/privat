@@ -88,6 +88,7 @@ class RoomClimate(HeizklimaEntity, ClimateEntity, RestoreEntity):
             "boost_bis": c.boost_until.isoformat() if c.boost_until else None,
             "wochenplan": c.week_plan(),
             "nacht_temp": c.night_temp_value,
+            "raumfuehler": c.entry.options.get("temp_sensor", c.entry.data.get("temp_sensor")),
         }
 
     async def async_set_temperature(self, **kwargs):
