@@ -387,13 +387,28 @@ class RoomController(Base):
             cands.sort(key=lambda c: c.entity_id.endswith("_plus"))
             if cands:
                 self.battery_sensors[src] = cands[0].entity_id
+                continue
+            # Manche Köpfe (z. B. Tuya TV02) melden nur „Batterie schwach“ ja/nein
+            low = [
+                c for c in er.async_entries_for_device(reg, ent.device_id)
+                if c.domain == "binary_sensor" and not c.disabled_by
+                and (c.device_class or c.original_device_class) == "battery"
+            ]
+            low.sort(key=lambda c: "_plus" in c.entity_id)
+            if low:
+                self.battery_sensors[src] = low[0].entity_id
 
     def _read_batteries(self) -> None:
         self.batteries = {}
         for src, bat in self.battery_sensors.items():
             st = self.hass.states.get(src)
             name = (st.attributes.get("friendly_name") if st else None) or src
-            level = self.num(bat)
+            if bat.startswith("binary_sensor."):
+                bst = self.hass.states.get(bat)
+                # nur Ja/Nein: „schwach“ → 5 %, sonst ohne Prozentwert (null)
+                level = 5.0 if bst and bst.state == STATE_ON else None
+            else:
+                level = self.num(bat)
             self.batteries[name] = level
             if level is None:
                 continue
