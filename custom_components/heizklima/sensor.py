@@ -25,7 +25,7 @@ from .entity import HeizklimaEntity
 
 ROOM_STATUS = [logic.S_HEAT, logic.S_IDLE, logic.S_WINDOW, logic.S_STOVE, logic.S_AWAY,
                logic.S_NIGHT, logic.S_PREHEAT, logic.S_MANUAL, logic.S_OFF, logic.S_EMPTY,
-               logic.S_NO_SENSOR, logic.S_BOOST, logic.S_GUESTS]
+               logic.S_NO_SENSOR, logic.S_BOOST, logic.S_GUESTS, logic.S_SUMMER]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -90,6 +90,12 @@ HOME = [
     Desc(key="aussentemperatur", device_class=SensorDeviceClass.TEMPERATURE,
          native_unit_of_measurement=UnitOfTemperature.CELSIUS,
          state_class=SensorStateClass.MEASUREMENT, value=lambda h: h.outdoor_temp),
+    Desc(key="aussen_mittel_24h", device_class=SensorDeviceClass.TEMPERATURE,
+         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+         state_class=SensorStateClass.MEASUREMENT, value=lambda h: h.out_mean,
+         attrs=lambda h: {"sommerbetrieb": h.summer, "modus": h.summer_mode,
+                          "heizgrenze_aus": h.summer_switch.off_above,
+                          "heizgrenze_an": h.summer_switch.on_below}),
 ]
 
 

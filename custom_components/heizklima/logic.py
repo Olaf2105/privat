@@ -143,6 +143,7 @@ S_EMPTY = "raum_leer"
 S_NO_SENSOR = "sensor_fehlt"
 S_BOOST = "boost"
 S_GUESTS = "gaeste"
+S_SUMMER = "sommer"
 
 
 @dataclass
@@ -171,6 +172,7 @@ class RoomInput:
     boost: bool = False
     guest_temp: float | None = None  # gesetzt = Gäste da und Gästeraum
     boost_delta: float = 2.0
+    summer: bool = False  # Heizgrenze überschritten → nicht heizen
 
 
 def _in_day(t: time, start: time, end: time) -> bool:
@@ -195,6 +197,9 @@ def decide(r: RoomInput) -> tuple[float, str]:
     if r.boost:
         # Boost schlägt Ofen/Abwesenheit/Nacht, aber nicht Fenster/Aus
         return r.comfort + r.boost_delta, S_BOOST
+    if r.summer and r.manual_target is None:
+        # Sommerbetrieb: Ventile zu; Boost und Handverstellung gehen weiter
+        return 5.0, S_SUMMER
     if r.external_heat:
         return r.eco, S_STOVE
     if r.guest_temp is not None and r.manual_target is None:
@@ -341,6 +346,7 @@ REASONS = {
     S_NO_SENSOR: "Temperatursensor liefert nichts",
     S_BOOST: "Boost – Ventile voll auf",
     S_GUESTS: "Gäste da – Gästetemperatur",
+    S_SUMMER: "Sommerbetrieb – draußen warm genug",
 }
 
 
@@ -368,3 +374,46 @@ def estimate_valve(setpoint: float | None, trv_temp: float | None, action: str |
     if action == "heating":
         pct = max(pct, 10.0)
     return round(pct / 5) * 5
+
+
+# ---------------------------------------------------------------- Heizgrenze
+
+
+@dataclass
+class SummerSwitch:
+    """Sommerbetrieb nach 24-h-Mittel der Außentemperatur, mit Hysterese."""
+
+    off_above: float = 16.0   # Heizung aus, wenn Mittel darüber
+    on_below: float = 14.0    # wieder an, wenn Mittel darunter
+    active: bool = False
+
+    def update(self, mean: float | None) -> bool:
+        if mean is None:
+            return self.active
+        if not self.active and mean > self.off_above:
+            self.active = True
+        elif self.active and mean < self.on_below:
+            self.active = False
+        return self.active
+
+
+def mean_24h(samples: list[tuple[datetime, float]], now: datetime, hours: float = 24) -> float | None:
+    """Zeitgewichteter Mittelwert der letzten `hours` Stunden (Stufenfunktion)."""
+    start = now - timedelta(hours=hours)
+    pts = sorted(samples)
+    if not pts:
+        return None
+    total = 0.0
+    span = 0.0
+    for i, (t, v) in enumerate(pts):
+        t0 = max(t, start)
+        t1 = pts[i + 1][0] if i + 1 < len(pts) else now
+        t1 = min(t1, now)
+        if t1 <= t0:
+            continue
+        d = (t1 - t0).total_seconds()
+        total += v * d
+        span += d
+    if span < 3 * 3600:  # weniger als 3 h Daten → noch kein Urteil
+        return None
+    return round(total / span, 1)

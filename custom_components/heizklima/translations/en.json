@@ -122,7 +122,8 @@
           "raum_leer": "Raum leer",
           "sensor_fehlt": "Sensor fehlt",
           "boost": "Boost",
-          "gaeste": "Gäste"
+          "gaeste": "Gäste",
+          "sommer": "Summer"
         }
       },
       "waermebedarf": {
@@ -187,6 +188,9 @@
       },
       "batterie_min_haus": {
         "name": "Batterie niedrigste im Haus"
+      },
+      "aussen_mittel_24h": {
+        "name": "Outdoor 24 h mean"
       }
     },
     "binary_sensor": {
@@ -228,11 +232,25 @@
           "90": "90 min",
           "120": "120 min"
         }
+      },
+      "sommerbetrieb": {
+        "name": "Summer mode",
+        "state": {
+          "auto": "Automatic",
+          "sommer": "Summer (heating off)",
+          "heizen": "Heating (winter)"
+        }
       }
     },
     "number": {
       "komfort": {
         "name": "Comfort temperature"
+      },
+      "heizgrenze_aus": {
+        "name": "Heating off above"
+      },
+      "heizgrenze_an": {
+        "name": "Heating on below"
       }
     }
   }

@@ -141,6 +141,12 @@ class HomeController(Base):
         self.demand: float | None = None
         self.persons_home: list[str] = []
         self._wolf_last_write: datetime | None = None
+        # Heizgrenze (Sommerbetrieb)
+        self.out_samples: list[tuple[datetime, float]] = []
+        self.out_mean: float | None = None
+        self.summer_switch = logic.SummerSwitch()
+        self.summer_mode = "auto"   # auto | sommer | heizen
+        self.summer = False
 
     async def async_start(self) -> None:
         watch = [*(_opt(self.entry, CONF_PERSONS) or [])]
@@ -159,6 +165,9 @@ class HomeController(Base):
         # wieder „zuhause“, bis die Entprellzeit erneut abgelaufen ist
         self._presence_store = Store(self.hass, 1, f"{DOMAIN}.anwesenheit")
         saved = await self._presence_store.async_load() or {}
+        self.summer_switch.active = bool(saved.get("sommer_auto", False))
+        if self.summer_mode == "auto":
+            self.summer = self.summer_switch.active
         if saved.get("state"):
             self.presence.state = saved["state"]
             if saved.get("left_at"):
@@ -170,11 +179,68 @@ class HomeController(Base):
                 (s := self.hass.states.get(p)) and s.state == STATE_HOME for p in persons
             ):
                 self.presence._left_at = dt_util.now() - self.presence.delay
+        await self._seed_outdoor()
         await self._evaluate()
+
+    async def _seed_outdoor(self) -> None:
+        """Außentemperatur der letzten 24 h aus dem Recorder holen (für die Heizgrenze)."""
+        ent = _opt(self.entry, CONF_OUTDOOR_TEMP)
+        if not ent:
+            return
+        try:
+            from homeassistant.components.recorder import get_instance, history
+
+            start = dt_util.utcnow() - timedelta(hours=24)
+            res = await get_instance(self.hass).async_add_executor_job(
+                lambda: history.state_changes_during_period(
+                    self.hass, start, None, ent, include_start_time_state=True
+                )
+            )
+            for st in res.get(ent, []):
+                try:
+                    self.out_samples.append((max(st.last_changed, start), float(st.state)))
+                except (TypeError, ValueError):
+                    continue
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Außentemperatur-Verlauf nicht lesbar: %s", err)
+
+    async def async_set_summer_mode(self, mode: str) -> None:
+        self.summer_mode = mode
+        await self._evaluate()
+
+    async def async_set_summer_limits(self, off_above: float | None = None, on_below: float | None = None) -> None:
+        if off_above is not None:
+            self.summer_switch.off_above = off_above
+        if on_below is not None:
+            self.summer_switch.on_below = on_below
+        await self._evaluate()
+
+    def _update_summer(self, now: datetime) -> None:
+        if self.outdoor_temp is not None:
+            if not self.out_samples or self.out_samples[-1][1] != self.outdoor_temp \
+                    or (now - self.out_samples[-1][0]).total_seconds() >= 600:
+                self.out_samples.append((now, self.outdoor_temp))
+        cutoff = now - timedelta(hours=25)
+        self.out_samples = [p for p in self.out_samples if p[0] >= cutoff]
+        self.out_mean = logic.mean_24h(self.out_samples, now)
+        auto = self.summer_switch.update(self.out_mean)
+        was = self.summer
+        self.summer = True if self.summer_mode == "sommer" else False if self.summer_mode == "heizen" else auto
+        if self.summer != was:
+            why = {"sommer": "von Hand erzwungen", "heizen": "von Hand: Heizen"}.get(
+                self.summer_mode,
+                f"24-h-Mittel {self.out_mean:g} °C" if self.out_mean is not None else "automatisch",
+            )
+            self.log("Zuhause", "sommer", "Sommerbetrieb an – Heizung aus" if self.summer else "Sommerbetrieb aus – Heizung an", why)
+            for r in self.rooms.values():
+                self.hass.async_create_task(r.async_evaluate(force=True))
+        if getattr(self, "_presence_store", None):
+            self._save_presence()
 
     def _save_presence(self) -> None:
         left = self.presence._left_at
-        data = {"state": self.presence.state, "left_at": left.isoformat() if left else None}
+        data = {"state": self.presence.state, "left_at": left.isoformat() if left else None,
+                "sommer_auto": self.summer_switch.active}
         if data != getattr(self, "_presence_saved", None):
             self._presence_saved = data
             self._presence_store.async_delay_save(lambda: data, 5)
@@ -210,6 +276,7 @@ class HomeController(Base):
         self.outdoor_humidity = self.num(_opt(e, CONF_OUTDOOR_HUMIDITY))
         if self.outdoor_humidity is None:
             self.outdoor_humidity = self.num(_opt(e, CONF_WEATHER), "humidity")
+        self._update_summer(now)
 
         grid = self.num(_opt(e, CONF_GRID_POWER))
         self.surplus_w = -grid if grid is not None else None
@@ -702,6 +769,7 @@ class RoomController(Base):
             now=now,
             current=self.current,
             comfort=self.comfort_value,
+            summer=bool(home and home.summer),
             night=_opt(e, CONF_NIGHT),
             eco=_opt(e, CONF_ECO),
             away_long=_opt(e, CONF_AWAY_LONG),
