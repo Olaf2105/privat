@@ -11,7 +11,7 @@ from .entity import HeizklimaEntity
 
 async def async_setup_entry(hass, entry, async_add_entities):
     if entry.data.get(CONF_ENTRY_TYPE) == TYPE_HOME:
-        async_add_entities([WriteSwitch(entry), GuestSwitch(entry)])
+        async_add_entities([WriteSwitch(entry), GuestSwitch(entry), PartySwitch(entry)])
     else:
         entities = [ShadowSwitch(entry), BoostSwitch(entry)]
         if entry.options.get(CONF_PV_HEATER, entry.data.get(CONF_PV_HEATER)):
@@ -148,3 +148,43 @@ class GuestSwitch(HeizklimaEntity, SwitchEntity, RestoreEntity):
     async def async_turn_off(self, **kwargs):
         self.ctrl.guests = False
         await self.ctrl._evaluate()
+
+
+class PartySwitch(HeizklimaEntity, SwitchEntity, RestoreEntity):
+    """Partymodus: beteiligte Räume halten ihre Partytemperatur bis 2 Uhr,
+    Wolf ohne Nachtabsenkung (Programmwahl „Permanent“)."""
+
+    _attr_icon = "mdi:party-popper"
+
+    def __init__(self, entry):
+        super().__init__(entry, "party")
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if last is not None and last.state == "on":
+            from homeassistant.util import dt as dt_util
+
+            until = dt_util.parse_datetime(last.attributes.get("bis") or "")
+            if until:
+                # läuft weiter; ist 2 Uhr schon vorbei, beendet der nächste Takt ihn sauber
+                self.ctrl.party_on, self.ctrl.party_until = True, until
+                self.ctrl.party_prev_prog = last.attributes.get("wolf_vorher")
+
+    @property
+    def is_on(self):
+        return self.ctrl.party_on
+
+    @property
+    def extra_state_attributes(self):
+        c = self.ctrl
+        return {"bis": c.party_until.isoformat() if c.party_until else None,
+                "wolf_vorher": c.party_prev_prog}
+
+    async def async_turn_on(self, **kwargs):
+        await self.ctrl.async_set_party(True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs):
+        await self.ctrl.async_set_party(False)
+        self.async_write_ha_state()

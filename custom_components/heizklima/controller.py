@@ -147,6 +147,10 @@ class HomeController(Base):
         self.summer_switch = logic.SummerSwitch()
         self.summer_mode = "auto"   # auto | sommer | heizen
         self.summer = False
+        # Partymodus
+        self.party_on = False
+        self.party_until: datetime | None = None
+        self.party_prev_prog: str | None = None
 
     async def async_start(self) -> None:
         watch = [*(_opt(self.entry, CONF_PERSONS) or [])]
@@ -250,7 +254,53 @@ class HomeController(Base):
         self.hass.async_create_task(self._evaluate())
 
     async def _tick(self, _now) -> None:
+        if self.party_on and self.party_until and dt_util.now() >= self.party_until:
+            await self.async_set_party(False, why="Ende 2 Uhr erreicht")
         await self._evaluate()
+
+    def _wolf_program_entity(self) -> str | None:
+        """Programmwahl-Select der Wolf (gleiches Gerät wie die Sollwertkorrektur)."""
+        ent = _opt(self.entry, CONF_WOLF_CORRECTION)
+        if not ent:
+            return None
+        reg = er.async_get(self.hass)
+        e = reg.async_get(ent)
+        if not e or not e.device_id:
+            return None
+        for c in er.async_entries_for_device(reg, e.device_id):
+            if c.domain == "select" and "programmwahl" in c.entity_id:
+                return c.entity_id
+        return None
+
+    async def async_set_party(self, on: bool, why: str = "von Hand") -> None:
+        now = dt_util.now()
+        prog = self._wolf_program_entity()
+        if on:
+            end = now.replace(hour=2, minute=0, second=0, microsecond=0)
+            if end <= now:
+                end += timedelta(days=1)
+            self.party_on, self.party_until = True, end
+            if prog and self.write_enabled:
+                st = self.hass.states.get(prog)
+                if st and st.state not in ("Permanent",) + tuple(BAD):
+                    self.party_prev_prog = st.state
+                await self.hass.services.async_call(
+                    "select", "select_option", {"entity_id": prog, "option": "Permanent"}, blocking=False)
+            self.log("Zuhause", "party", "Partymodus an – bis 2 Uhr",
+                     "Stube & Gäste-WC halten Temperatur" + (", Wolf ohne Nachtabsenkung" if prog and self.write_enabled else ""))
+        else:
+            if not self.party_on:
+                return
+            self.party_on, self.party_until = False, None
+            if prog and self.write_enabled:
+                await self.hass.services.async_call(
+                    "select", "select_option",
+                    {"entity_id": prog, "option": self.party_prev_prog or "Auto"}, blocking=False)
+            self.party_prev_prog = None
+            self.log("Zuhause", "party", "Partymodus aus", why)
+        for r in self.rooms.values():
+            self.hass.async_create_task(r.async_evaluate(force=True))
+        async_dispatcher_send(self.hass, SIGNAL_HOME_UPDATE)
 
     async def _evaluate(self) -> None:
         now = dt_util.now()
@@ -358,6 +408,7 @@ class RoomController(Base):
         self.hvac_off = False
         self.manual_target: float | None = None
         self.comfort_override: float | None = None
+        self.party_temp: float = 0.0  # 0 = macht beim Partymodus nicht mit
         self.manual_until: datetime | None = None
         self.rate = logic.HeatRate()
         self.offsets: dict[str, logic.TrvOffset] = {}
@@ -770,6 +821,7 @@ class RoomController(Base):
             current=self.current,
             comfort=self.comfort_value,
             summer=bool(home and home.summer),
+            party_temp=(self.party_temp if home and home.party_on and self.party_temp > 0 else None),
             night=_opt(e, CONF_NIGHT),
             eco=_opt(e, CONF_ECO),
             away_long=_opt(e, CONF_AWAY_LONG),

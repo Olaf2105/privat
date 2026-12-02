@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from homeassistant.components.number import NumberMode, RestoreNumber
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import EntityCategory, UnitOfTemperature
 
 from .const import CONF_ENTRY_TYPE, TYPE_HOME
 from .entity import HeizklimaEntity
@@ -12,7 +12,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     if entry.data.get(CONF_ENTRY_TYPE) == TYPE_HOME:
         async_add_entities([LimitNumber(entry, "heizgrenze_aus", 16.0), LimitNumber(entry, "heizgrenze_an", 14.0)])
         return
-    async_add_entities([ComfortNumber(entry)])
+    async_add_entities([ComfortNumber(entry), PartyNumber(entry)])
 
 
 class ComfortNumber(HeizklimaEntity, RestoreNumber):
@@ -78,3 +78,33 @@ class LimitNumber(HeizklimaEntity, RestoreNumber):
             await self.ctrl.async_set_summer_limits(off_above=float(value))
         else:
             await self.ctrl.async_set_summer_limits(on_below=float(value))
+
+
+class PartyNumber(HeizklimaEntity, RestoreNumber):
+    """Partytemperatur des Raums; 0 = macht beim Partymodus nicht mit."""
+
+    _attr_icon = "mdi:party-popper"
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_native_min_value = 0
+    _attr_native_max_value = 26
+    _attr_native_step = 0.5
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+
+    def __init__(self, entry):
+        super().__init__(entry, "partytemperatur")
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        last = await self.async_get_last_number_data()
+        if last and last.native_value is not None:
+            self.ctrl.party_temp = float(last.native_value)
+
+    @property
+    def native_value(self):
+        return self.ctrl.party_temp
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.ctrl.party_temp = float(value)
+        await self.ctrl.async_evaluate(force=True)
+        self.async_write_ha_state()

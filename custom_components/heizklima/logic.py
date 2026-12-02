@@ -144,6 +144,7 @@ S_NO_SENSOR = "sensor_fehlt"
 S_BOOST = "boost"
 S_GUESTS = "gaeste"
 S_SUMMER = "sommer"
+S_PARTY = "party"
 
 
 @dataclass
@@ -173,6 +174,7 @@ class RoomInput:
     guest_temp: float | None = None  # gesetzt = Gäste da und Gästeraum
     boost_delta: float = 2.0
     summer: bool = False  # Heizgrenze überschritten → nicht heizen
+    party_temp: float | None = None  # Partymodus aktiv und Raum macht mit
 
 
 def _in_day(t: time, start: time, end: time) -> bool:
@@ -208,6 +210,9 @@ def decide(r: RoomInput) -> tuple[float, str]:
         return (r.guest_temp if day else r.guest_temp - 1.0), S_GUESTS
     if r.manual_target is not None:
         return r.manual_target, S_MANUAL
+    if r.party_temp is not None:
+        # Partymodus: Temperatur halten, keine Nacht/Abwesenheit
+        return r.party_temp, S_PARTY
     if r.presence == AWAY_LONG:
         return r.away_long, S_AWAY
     if r.presence == AWAY:
@@ -347,6 +352,7 @@ REASONS = {
     S_BOOST: "Boost – Ventile voll auf",
     S_GUESTS: "Gäste da – Gästetemperatur",
     S_SUMMER: "Sommerbetrieb – draußen warm genug",
+    S_PARTY: "Partymodus – Temperatur halten",
 }
 
 
