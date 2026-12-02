@@ -290,6 +290,7 @@ class RoomController(Base):
         self.shadow = True
         self.hvac_off = False
         self.manual_target: float | None = None
+        self.comfort_override: float | None = None
         self.manual_until: datetime | None = None
         self.rate = logic.HeatRate()
         self.offsets: dict[str, logic.TrvOffset] = {}
@@ -549,6 +550,18 @@ class RoomController(Base):
             await self._evaluate(force)
 
     @property
+    def comfort_value(self) -> float:
+        """Komforttemperatur: Eingabefeld (falls gesetzt), sonst Einstellung."""
+        return self.comfort_override if self.comfort_override is not None else _opt(self.entry, CONF_COMFORT)
+
+    async def async_set_comfort(self, value: float) -> None:
+        old = self.comfort_value
+        self.comfort_override = value
+        if old != value:
+            self.log(self.name, "ziel", f"Komfort {old:g} → {value:g} °C", "im Eingabefeld geändert", self._climate_id)
+        await self.async_evaluate(force=True)
+
+    @property
     def night_temp_value(self) -> float:
         return _opt(self.entry, CONF_NIGHT)
 
@@ -568,7 +581,7 @@ class RoomController(Base):
             cfg = getattr(ent, "_config", None) or {}
         except Exception:  # noqa: BLE001
             return None
-        comfort = _opt(self.entry, CONF_COMFORT)
+        comfort = self.comfort_value
         days = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
         short = ("mo", "di", "mi", "do", "fr", "sa", "so")
         out = {}
@@ -666,7 +679,7 @@ class RoomController(Base):
         if self.boost_until and (
             now >= self.boost_until
             or (self.current is not None
-                and self.current >= _opt(e, CONF_COMFORT) + _opt(e, CONF_BOOST_DELTA))
+                and self.current >= self.comfort_value + _opt(e, CONF_BOOST_DELTA))
         ):
             why = "Zeit abgelaufen" if now >= self.boost_until else "Zieltemperatur erreicht"
             self.boost_until = None
@@ -688,7 +701,7 @@ class RoomController(Base):
         inp = logic.RoomInput(
             now=now,
             current=self.current,
-            comfort=_opt(e, CONF_COMFORT),
+            comfort=self.comfort_value,
             night=_opt(e, CONF_NIGHT),
             eco=_opt(e, CONF_ECO),
             away_long=_opt(e, CONF_AWAY_LONG),
