@@ -509,6 +509,24 @@ class RoomController(Base):
         async with self._lock:
             await self._evaluate(force)
 
+    def _sensor_last_seen(self, entity_id: str) -> datetime:
+        """Letztes Lebenszeichen des Fühlers.
+
+        Manche Fühler melden die Temperatur nur bei Änderung (z. B. erst ab 1 K).
+        Bleibt es konstant, meldet sich das Gerät trotzdem über andere Werte
+        (Linkqualität, Batterie, Feuchte) – das zählt auch als „lebt“.
+        """
+        st = self.hass.states.get(entity_id)
+        seen = st.last_reported if st else dt_util.utc_from_timestamp(0)
+        reg = er.async_get(self.hass)
+        ent = reg.async_get(entity_id)
+        if ent and ent.device_id:
+            for cand in er.async_entries_for_device(reg, ent.device_id):
+                cs = self.hass.states.get(cand.entity_id)
+                if cs and cs.state not in BAD and cs.last_reported > seen:
+                    seen = cs.last_reported
+        return seen
+
     async def _evaluate(self, force: bool) -> None:
         now = dt_util.now()
         e = self.entry
@@ -518,8 +536,7 @@ class RoomController(Base):
         # Raumfühler – ausgefallen, wenn unavailable oder zu lange stumm
         room_temp = self.num(_opt(e, CONF_TEMP_SENSOR))
         if room_temp is not None and (stale := _opt(e, CONF_SENSOR_STALE)):
-            st = self.hass.states.get(_opt(e, CONF_TEMP_SENSOR))
-            if st and (now - st.last_reported).total_seconds() > stale * 60:
+            if (now - self._sensor_last_seen(_opt(e, CONF_TEMP_SENSOR))).total_seconds() > stale * 60:
                 room_temp = None
         fallback = room_temp is None and bool(trvs)
         if fallback:
