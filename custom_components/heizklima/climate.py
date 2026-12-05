@@ -80,6 +80,7 @@ class RoomClimate(HeizklimaEntity, ClimateEntity, RestoreEntity):
             "trv_soll": c.planned,
             "ventile": c.valves,
             "trv_versatz": {k: round(v.value, 2) for k, v in c.offsets.items()},
+            "nachschub_k": round(c.push, 2),
             "manuell_bis": c.manual_until.isoformat() if c.manual_until else None,
             "aufheizrate_k_h": c.rate.rate,
             "lern_episoden": c.rate.episodes,

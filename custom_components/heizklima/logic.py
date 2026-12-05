@@ -270,11 +270,28 @@ class TrvOffset:
         return self.value
 
 
-def trv_setpoint(target: float, offset: float, lo: float = 5.0, hi: float = 30.0, step: float = 0.5) -> float:
+def room_push(target: float, room: float | None) -> float:
+    """Nachschub auf den TRV-Sollwert aus der Raumabweichung.
+
+    TRVs drosseln kurz vor ihrem Sollwert; ohne Nachschub bleibt der Raum
+    knapp unter dem Ziel hängen. Unter dem Ziel: bis +3 K, darüber: bis −2 K.
+    """
+    if room is None or target <= 5.0:
+        return 0.0
+    err = target - room
+    if err > 0.2:
+        return min(3.0, 1.5 * err)
+    if err < -0.3:
+        return max(-2.0, err)
+    return 0.0
+
+
+def trv_setpoint(target: float, offset: float, lo: float = 5.0, hi: float = 30.0,
+                 step: float = 0.5, push: float = 0.0) -> float:
     """Sollwert für das TRV, damit der Raumfühler das Ziel erreicht."""
     if target <= 5.0:
         return lo
-    raw = target + offset
+    raw = target + offset + push
     return max(lo, min(hi, round(raw / step) * step))
 
 

@@ -413,6 +413,7 @@ class RoomController(Base):
         self.rate = logic.HeatRate()
         self.offsets: dict[str, logic.TrvOffset] = {}
         self.planned: dict[str, float] = {}
+        self.push: float = 0.0
         self._sent: dict[str, tuple[float, datetime]] = {}
         self._unavail_at: dict[str, datetime] = {}  # letzter Ausfall je TRV
         self.sync: dict[str, dict] = {}
@@ -888,6 +889,7 @@ class RoomController(Base):
 
         # Thermostate
         self.planned = {}
+        self.push = 0.0 if self.sensor_fallback else logic.room_push(self.target, self.current)
         for trv in trvs:
             off = self.offsets.setdefault(trv, logic.TrvOffset())
             if not self.sensor_fallback:
@@ -898,7 +900,7 @@ class RoomController(Base):
                 # Kein Raumfühler: Ziel direkt ans TRV, es regelt mit eigenem Fühler
                 self.planned[trv] = logic.trv_setpoint(self.target, 0.0)
             else:
-                self.planned[trv] = logic.trv_setpoint(self.target, off.value)
+                self.planned[trv] = logic.trv_setpoint(self.target, off.value, push=self.push)
 
         status_changed = self.status != self._last_status
         self._last_status = self.status
@@ -968,7 +970,7 @@ class RoomController(Base):
                 and self.status not in (logic.S_WINDOW, logic.S_OFF, logic.S_BOOST)
                 and self._is_hand_change(trv, float(cur), info, now)):
             # Bestätigter Wert wurde danach am Gerät geändert → als Wunsch übernehmen
-            wish = round((float(cur) - self.offsets[trv].value) * 2) / 2
+            wish = round((float(cur) - self.offsets[trv].value - self.push) * 2) / 2
             self.log(self.name, "hand", f"Am Thermostat gedreht: {float(cur):.1f} °C",
                      f"wird neue Wunschtemperatur {wish:.1f} °C", self._climate_id)
             self.sync[trv] = {"state": SYNC_OK, "expected": float(cur), "attempts": 0}
