@@ -10,7 +10,8 @@ from .entity import HeizklimaEntity
 
 async def async_setup_entry(hass, entry, async_add_entities):
     if entry.data.get(CONF_ENTRY_TYPE) == TYPE_HOME:
-        async_add_entities([LimitNumber(entry, "heizgrenze_aus", 16.0), LimitNumber(entry, "heizgrenze_an", 14.0)])
+        async_add_entities([LimitNumber(entry, "heizgrenze_aus", 16.0), LimitNumber(entry, "heizgrenze_an", 14.0),
+                            ColdAlarmHours(entry)])
         return
     async_add_entities([ComfortNumber(entry), PartyNumber(entry)])
 
@@ -107,4 +108,32 @@ class PartyNumber(HeizklimaEntity, RestoreNumber):
     async def async_set_native_value(self, value: float) -> None:
         self.ctrl.party_temp = float(value)
         await self.ctrl.async_evaluate(force=True)
+        self.async_write_ha_state()
+
+
+class ColdAlarmHours(HeizklimaEntity, RestoreNumber):
+    """Stunden, die ein Raum unter dem Ziel liegen darf, bevor der Kaltalarm kommt."""
+
+    _attr_icon = "mdi:timer-alert-outline"
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = 0.5
+    _attr_native_max_value = 12
+    _attr_native_step = 0.5
+    _attr_native_unit_of_measurement = "h"
+
+    def __init__(self, entry):
+        super().__init__(entry, "kaltalarm_stunden")
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        last = await self.async_get_last_number_data()
+        if last and last.native_value is not None:
+            self.ctrl.cold_alarm_h = float(last.native_value)
+
+    @property
+    def native_value(self):
+        return self.ctrl.cold_alarm_h
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.ctrl.cold_alarm_h = float(value)
         self.async_write_ha_state()

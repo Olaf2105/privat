@@ -14,6 +14,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         async_add_entities([
             HkBinary(entry, "fenster", BinarySensorDeviceClass.WINDOW, lambda c: c.window_open),
             HkBinary(entry, "schimmelrisiko", BinarySensorDeviceClass.MOISTURE, lambda c: c.mold),
+            ColdAlarm(entry),
         ])
 
 
@@ -26,3 +27,21 @@ class HkBinary(HeizklimaEntity, BinarySensorEntity):
     @property
     def is_on(self):
         return bool(self._fn(self.ctrl))
+
+
+class ColdAlarm(HkBinary):
+    """An, wenn der Raum länger als die Kaltalarm-Zeit deutlich unter dem Ziel liegt."""
+
+    _attr_icon = "mdi:snowflake-alert"
+
+    def __init__(self, entry):
+        super().__init__(entry, "kaltalarm", BinarySensorDeviceClass.PROBLEM, lambda c: c.cold_alarm)
+
+    @property
+    def extra_state_attributes(self):
+        c = self.ctrl
+        return {
+            "unter_ziel_seit": c.cold_since.isoformat() if c.cold_since else None,
+            "ist": c.current,
+            "ziel": c.target,
+        }

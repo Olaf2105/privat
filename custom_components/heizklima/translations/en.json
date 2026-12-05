@@ -203,6 +203,9 @@
       },
       "pv_heizen": {
         "name": "PV-Heizen"
+      },
+      "kaltalarm": {
+        "name": "Cold alarm"
       }
     },
     "switch": {
@@ -258,6 +261,9 @@
       },
       "partytemperatur": {
         "name": "Party temperature"
+      },
+      "kaltalarm_stunden": {
+        "name": "Cold alarm after"
       }
     }
   }

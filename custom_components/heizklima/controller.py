@@ -147,6 +147,7 @@ class HomeController(Base):
         self.summer_switch = logic.SummerSwitch()
         self.summer_mode = "auto"   # auto | sommer | heizen
         self.summer = False
+        self.cold_alarm_h = 3.0  # Kaltalarm nach so vielen Stunden unter Ziel
         # Partymodus
         self.party_on = False
         self.party_until: datetime | None = None
@@ -414,6 +415,8 @@ class RoomController(Base):
         self.offsets: dict[str, logic.TrvOffset] = {}
         self.planned: dict[str, float] = {}
         self.push: float = 0.0
+        self.cold_since: datetime | None = None
+        self.cold_alarm = False
         self._sent: dict[str, tuple[float, datetime]] = {}
         self._unavail_at: dict[str, datetime] = {}  # letzter Ausfall je TRV
         self.sync: dict[str, dict] = {}
@@ -858,6 +861,24 @@ class RoomController(Base):
         heat_ok = self.status in (logic.S_GUESTS, logic.S_BOOST, logic.S_HEAT, logic.S_IDLE, logic.S_PREHEAT, logic.S_MANUAL,
                                   logic.S_NIGHT, logic.S_EMPTY, logic.S_AWAY)
         self.demand = round(self.target - self.current, 1) if heat_ok and self.current is not None else None
+
+        # Kaltalarm: Raum liegt zu lange deutlich unter dem Ziel
+        too_cold = ((heat_ok or self.status == logic.S_PARTY) and self.current is not None
+                    and self.target > 5 and self.current < self.target - 0.5)
+        if not too_cold:
+            if self.cold_alarm:
+                self.log(self.name, "kaltalarm", "Kaltalarm beendet",
+                         f"{self.current:.1f} °C".replace(".", ",") if self.current is not None else "", self._climate_id)
+            self.cold_since, self.cold_alarm = None, False
+        else:
+            if self.cold_since is None:
+                self.cold_since = now
+            limit_h = home.cold_alarm_h if home else 3.0
+            if not self.cold_alarm and (now - self.cold_since).total_seconds() >= limit_h * 3600:
+                self.cold_alarm = True
+                self.log(self.name, "kaltalarm",
+                         f"Zu kalt: {self.current:.1f} statt {self.target:.1f} °C".replace(".", ","),
+                         f"seit {limit_h:g} h nicht auf Temperatur", self._climate_id)
 
         # Lernen
         heating = self.current is not None and self.target - self.current > 0.3 and heat_ok
