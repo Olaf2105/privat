@@ -863,7 +863,9 @@ class RoomController(Base):
         self.demand = round(self.target - self.current, 1) if heat_ok and self.current is not None else None
 
         # Kaltalarm: Raum liegt zu lange deutlich unter dem Ziel
-        too_cold = ((heat_ok or self.status == logic.S_PARTY) and self.current is not None
+        # Vorheizen zählt nicht: die Uhr startet erst, wenn das Ziel wirklich gilt
+        too_cold = ((heat_ok or self.status == logic.S_PARTY) and self.status != logic.S_PREHEAT
+                    and self.current is not None
                     and self.target > 5 and self.current < self.target - 0.5)
         if not too_cold:
             if self.cold_alarm:
