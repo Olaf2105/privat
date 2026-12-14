@@ -175,6 +175,7 @@ class RoomInput:
     boost_delta: float = 2.0
     summer: bool = False  # Heizgrenze überschritten → nicht heizen
     party_temp: float | None = None  # Partymodus aktiv und Raum macht mit
+    preheating: bool = False  # Vorheizen lief schon im letzten Zyklus → bis Planbeginn halten
 
 
 def _in_day(t: time, start: time, end: time) -> bool:
@@ -235,11 +236,16 @@ def decide(r: RoomInput) -> tuple[float, str]:
         return comfort, _heat_or_idle(r, comfort)
 
     # Nacht – rechtzeitig vorheizen?
-    if r.preheat and until_day is not None and r.current is not None and r.comfort > r.current:
-        need_min = (r.comfort - r.current) / max(r.heat_rate, 0.2) * 60
-        need_min = min(need_min, r.max_preheat_min)
-        if 0 <= until_day <= need_min:
-            return r.comfort, S_PREHEAT
+    if r.preheat and until_day is not None and r.current is not None:
+        # Einmal begonnen, läuft das Vorheizen bis zum Planbeginn weiter (kein Hin und Her,
+        # wenn der Raum zwischendurch etwas wärmer gemessen wird)
+        if r.preheating and 0 <= until_day <= r.max_preheat_min:
+            return comfort, S_PREHEAT
+        if comfort > r.current:
+            need_min = (comfort - r.current) / max(r.heat_rate, 0.2) * 60
+            need_min = min(need_min, r.max_preheat_min)
+            if 0 <= until_day <= need_min:
+                return comfort, S_PREHEAT
     return r.night, S_NIGHT
 
 

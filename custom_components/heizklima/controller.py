@@ -838,6 +838,7 @@ class RoomController(Base):
             manual_target=self.manual_target,
             room_empty=room_empty,
             preheat=_opt(e, CONF_PREHEAT),
+            preheating=self.status == logic.S_PREHEAT,
             heat_rate=self.rate.rate,
             schedule_on=sched_on,
             schedule_next_on=sched_next,
